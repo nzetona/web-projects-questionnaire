@@ -1,0 +1,1 @@
+ALTER TABLE `email_job` ADD `claim_token` varchar(36);

@@ -1,0 +1,86 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import puppeteer, { type Browser } from "puppeteer";
+import type { ProposalDocument } from "@/features/proposals/document";
+import type { PdfRenderer } from "./renderer";
+import { renderProposalHtml } from "./proposal-template";
+import { createRenderSlot, runBounded, type Closable } from "./render-slot";
+import { renderQuestionnaireHtml, type TemplateFonts } from "./template";
+import type { QuestionnairePdfDocument } from "./document";
+
+const renderSlot = createRenderSlot(2, 8);
+const RENDER_TIMEOUT_MS = 20_000;
+const CLEANUP_MS = 2_000;
+
+type OwnedBrowser = Browser & Closable;
+
+async function fontUrl(packageName: string, fileName: string): Promise<string> {
+  const filePath = path.join(process.cwd(), "node_modules", packageName, "files", fileName);
+  const bytes = await readFile(filePath);
+  return `data:font/woff;base64,${bytes.toString("base64")}`;
+}
+
+export async function questionnaireFonts(): Promise<TemplateFonts> {
+  const [sans, arabic] = await Promise.all([
+    fontUrl("@fontsource/noto-sans", "noto-sans-latin-400-normal.woff"),
+    fontUrl("@fontsource/noto-naskh-arabic", "noto-naskh-arabic-arabic-400-normal.woff"),
+  ]);
+  return { sans, arabic };
+}
+
+function ownedBrowser(browser: Browser): OwnedBrowser {
+  const owned = browser as OwnedBrowser;
+  owned.forceClose = () => {
+    browser.process()?.kill("SIGKILL");
+  };
+  owned.waitStopped = () =>
+    new Promise<void>((resolve) => {
+      const proc = browser.process();
+      if (!proc || proc.exitCode !== null || proc.signalCode !== null) {
+        resolve();
+        return;
+      }
+      proc.once("exit", () => resolve());
+    });
+  return owned;
+}
+
+export class PuppeteerPdfRenderer implements PdfRenderer {
+  async render(html: string): Promise<Uint8Array> {
+    return runBounded({
+      slot: renderSlot,
+      timeoutMs: RENDER_TIMEOUT_MS,
+      cleanupMs: CLEANUP_MS,
+      start: async () => ownedBrowser(await puppeteer.launch({ headless: true })),
+      run: async (browser) => {
+        const page = await browser.newPage();
+        try {
+          await page.setContent(html, { waitUntil: "load", timeout: 15_000 });
+          return await page.pdf({
+            format: "A4",
+            printBackground: true,
+            preferCSSPageSize: true,
+          });
+        } finally {
+          await page.close();
+        }
+      },
+    });
+  }
+}
+
+export async function renderQuestionnairePdf(
+  document: QuestionnairePdfDocument,
+  renderer: PdfRenderer = new PuppeteerPdfRenderer(),
+): Promise<Uint8Array> {
+  const html = renderQuestionnaireHtml(document, await questionnaireFonts());
+  return renderer.render(html);
+}
+
+export async function renderProposalPdf(
+  document: ProposalDocument,
+  renderer: PdfRenderer = new PuppeteerPdfRenderer(),
+): Promise<Uint8Array> {
+  const html = renderProposalHtml(document, await questionnaireFonts());
+  return renderer.render(html);
+}

@@ -1,0 +1,2 @@
+ALTER TABLE `project_activity` DROP CHECK `project_activity_kind_known`;--> statement-breakpoint
+ALTER TABLE `project_activity` ADD CONSTRAINT `project_activity_kind_known` CHECK(`kind` in ('owner_changed', 'stage_changed', 'revision_submitted', 'revision_approved', 'revision_returned', 'email_queued', 'email_accepted', 'email_failed', 'email_bounced', 'email_resend_confirmed', 'estimate_generated', 'estimate_regenerated', 'estimate_line_added', 'estimate_overridden', 'estimate_line_removed', 'estimate_review_completed'));

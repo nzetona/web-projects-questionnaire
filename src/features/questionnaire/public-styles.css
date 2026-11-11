@@ -1,0 +1,67 @@
+.public-questionnaire {
+  --pq-ink: #111111;
+  --pq-canvas: #f7f7f5;
+  --pq-surface: #ffffff;
+  --pq-text: #181818;
+  --pq-secondary: #595959;
+  --pq-dark-secondary: #c6c6c6;
+  --pq-divider: #dededa;
+  --pq-control-border: #858580;
+  --pq-selected: #efefeb;
+  --pq-error: #b42318;
+  --pq-success: #187247;
+  --pq-radius-field: 8px;
+  --pq-radius-card: 12px;
+  --pq-radius-surface: 16px;
+  --pq-font-latin: "Montserrat", sans-serif;
+  --pq-font-arabic: "Noto Sans Arabic", "Montserrat", sans-serif;
+  --pq-shadow: 0 1px 2px rgb(17 17 17 / 4%);
+
+  color: var(--pq-text);
+  background: var(--pq-ink);
+  font-family: var(--pq-font-latin);
+  min-height: 100dvh;
+  isolation: isolate;
+}
+
+.public-questionnaire[lang="ar"],
+.public-questionnaire:lang(ar) {
+  font-family: var(--pq-font-arabic);
+  line-height: 1.8;
+}
+
+.public-questionnaire :where(button, input, textarea, select) {
+  font: inherit;
+}
+
+.public-questionnaire :focus-visible:not([tabindex="-1"]) {
+  outline: 2px solid var(--pq-ink);
+  outline-offset: 2px;
+}
+
+.public-questionnaire .pq-on-dark:focus-visible:not([tabindex="-1"]) {
+  outline-color: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-questionnaire *:not(.ui-loader),
+  .public-questionnaire *:not(.ui-loader)::before,
+  .public-questionnaire *:not(.ui-loader)::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes pq-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.public-questionnaire .pq-reveal {
+  animation: pq-fade-in 150ms ease-out;
+}
