@@ -77,11 +77,15 @@ export function SetupForm() {
           <p className="text-sm text-muted-foreground">{text.intro}</p>
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="password">{text.password}</Label>
+          <Label htmlFor="password">
+            {text.password} <span className="text-destructive">*</span>
+          </Label>
           <Input id="password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} />
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="confirmation">{text.confirmation}</Label>
+          <Label htmlFor="confirmation">
+            {text.confirmation} <span className="text-destructive">*</span>
+          </Label>
           <Input id="confirmation" type="password" autoComplete="new-password" minLength={8} required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
         </div>
         {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}

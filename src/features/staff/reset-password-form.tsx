@@ -83,7 +83,9 @@ export function ResetPasswordForm() {
           <p className="text-sm text-muted-foreground">{text.intro}</p>
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="password">{text.password}</Label>
+          <Label htmlFor="password">
+            {text.password} <span className="text-destructive">*</span>
+          </Label>
           <Input
             id="password"
             name="password"
@@ -96,7 +98,9 @@ export function ResetPasswordForm() {
           />
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="confirmation">{text.confirmation}</Label>
+          <Label htmlFor="confirmation">
+            {text.confirmation} <span className="text-destructive">*</span>
+          </Label>
           <Input
             id="confirmation"
             name="confirmation"

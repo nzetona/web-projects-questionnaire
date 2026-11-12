@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
-import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import type { ResultSetHeader } from "mysql2";
 import { db } from "../db/index.ts";
 import { account, accountAudit, accountToken, emailJob, session, submission, user } from "../db/schema.ts";
@@ -16,7 +16,25 @@ export type AccountRole = "admin" | "staff";
 export type AccountStatus = "invited" | "active" | "deactivated" | "archived";
 type Delivery = "disabled" | "unavailable" | "queued";
 
+export function computeAccountFingerprint(input: {
+  userId: string;
+  status: string;
+  updatedAt: Date | string;
+  assignedProjectIds: string[];
+}) {
+  const dateIso = input.updatedAt instanceof Date ? input.updatedAt.toISOString() : new Date(input.updatedAt).toISOString();
+  const sortedIds = [...input.assignedProjectIds].sort();
+  const serialized = JSON.stringify({
+    userId: input.userId,
+    status: input.status,
+    updatedAt: dateIso,
+    assignedProjectIds: sortedIds,
+  });
+  return secretHash(serialized);
+}
+
 const WINDOW_MS = 15 * 60 * 1000;
+const FINGERPRINT_FORMAT = /^[a-f0-9]{64}$/;
 
 function emailAddress(value: string) {
   const email = value.trim().toLowerCase();
@@ -130,16 +148,16 @@ export async function listUsers(actor: AccountActor) {
       pendingEmail: user.pendingEmail,
       lastLoginAt: user.lastLoginAt,
       createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
     })
     .from(user)
     .orderBy(desc(user.createdAt));
   const ids = people.map((person) => person.id);
-  const counts = ids.length
+  const assignments = ids.length
     ? await db
-        .select({ ownerId: submission.ownerId, count: sql<number>`count(*)` })
+        .select({ id: submission.id, ownerId: submission.ownerId })
         .from(submission)
         .where(inArray(submission.ownerId, ids))
-        .groupBy(submission.ownerId)
     : [];
   const jobs = await db
     .select({ recipient: emailJob.recipient, jobType: emailJob.jobType, status: emailJob.status, createdAt: emailJob.createdAt })
@@ -153,13 +171,20 @@ export async function listUsers(actor: AccountActor) {
       const confirmation = person.pendingEmail
         ? jobs.find((job) => job.jobType === "email_change" && job.recipient === person.pendingEmail)
         : undefined;
+      const assignedIds = assignments.filter((row) => row.ownerId === person.id).map((row) => row.id);
       return {
         ...person,
         lastLoginAt: person.lastLoginAt ? person.lastLoginAt.toISOString() : null,
         createdAt: person.createdAt.toISOString(),
-        assignedCount: Number(counts.find((row) => row.ownerId === person.id)?.count ?? 0),
-      invitationDelivery: person.status === "invited" ? deliveryLabel(invitation?.status) : null,
-      emailChangeDelivery: person.pendingEmail ? deliveryLabel(confirmation?.status) : null,
+        assignedCount: assignedIds.length,
+        fingerprint: computeAccountFingerprint({
+          userId: person.id,
+          status: person.status,
+          updatedAt: person.updatedAt,
+          assignedProjectIds: assignedIds,
+        }),
+        invitationDelivery: person.status === "invited" ? deliveryLabel(invitation?.status) : null,
+        emailChangeDelivery: person.pendingEmail ? deliveryLabel(confirmation?.status) : null,
       };
     }),
   };
@@ -478,8 +503,13 @@ async function applyAssignmentAction(
     return "ok" as const;
   }
   if (!reassignTo || reassignTo === fromUserId) return { kind: "invalid" as const };
-  const [next] = await tx.select({ id: user.id, status: user.status }).from(user).where(eq(user.id, reassignTo)).limit(1);
-  if (!next || next.status !== "active") return { kind: "invalid" as const };
+  const [locked] = await tx
+    .select({ id: user.id, status: user.status })
+    .from(user)
+    .where(eq(user.id, reassignTo))
+    .for("update")
+    .limit(1);
+  if (!locked || locked.status !== "active") return { kind: "invalid" as const };
   await tx.update(submission).set({ ownerId: reassignTo }).where(eq(submission.ownerId, fromUserId));
   return "ok" as const;
 }
@@ -561,10 +591,14 @@ export async function archiveUser(
   userId: string,
   password: string,
   assignmentAction: "reassign" | "unassign",
-  reassignTo?: string | null,
+  reassignTo: string | null | undefined,
+  expectedFingerprint: string,
 ) {
   if (actor.role !== "admin") return { kind: "forbidden" as const };
   if (actor.id === userId) return { kind: "conflict" as const };
+  if (!expectedFingerprint || typeof expectedFingerprint !== "string" || !FINGERPRINT_FORMAT.test(expectedFingerprint)) {
+    return { kind: "invalid" as const };
+  }
   const gate = await requireAdminPassword(actor, password);
   if (gate.kind !== "ok") return gate;
   return db.transaction(async (tx) => {
@@ -577,9 +611,26 @@ export async function archiveUser(
     }
     if (found.status !== "deactivated") return { kind: "conflict" as const };
     const assigned = await tx.select({ id: submission.id }).from(submission).where(eq(submission.ownerId, found.id));
+
+    // Validate fingerprint under coordinated lock
+    const currentFingerprint = computeAccountFingerprint({
+      userId: found.id,
+      status: found.status,
+      updatedAt: found.updatedAt,
+      assignedProjectIds: assigned.map((r) => r.id),
+    });
+    if (currentFingerprint !== expectedFingerprint) {
+      return { kind: "conflict" as const };
+    }
+
     if (assignmentAction === "reassign") {
       if (!reassignTo || reassignTo === found.id) return { kind: "invalid" as const };
-      const [next] = await tx.select({ id: user.id, status: user.status }).from(user).where(eq(user.id, reassignTo)).limit(1);
+      const [next] = await tx
+        .select({ id: user.id, status: user.status })
+        .from(user)
+        .where(eq(user.id, reassignTo))
+        .for("update")
+        .limit(1);
       if (!next || next.status !== "active") return { kind: "invalid" as const };
       if (assigned.length > 0) {
         await tx.update(submission).set({ ownerId: reassignTo }).where(eq(submission.ownerId, found.id));
@@ -624,12 +675,27 @@ export async function archiveUser(
   });
 }
 
-export async function restoreUser(actor: AccountActor, userId: string) {
+export async function restoreUser(actor: AccountActor, userId: string, expectedFingerprint: string) {
   if (actor.role !== "admin") return { kind: "forbidden" as const };
+  if (!expectedFingerprint || typeof expectedFingerprint !== "string" || !FINGERPRINT_FORMAT.test(expectedFingerprint)) {
+    return { kind: "invalid" as const };
+  }
   return db.transaction(async (tx) => {
     const [found] = await tx.select().from(user).where(eq(user.id, userId)).for("update").limit(1);
     if (!found) return { kind: "not_found" as const };
     if (found.status !== "archived") return { kind: "conflict" as const };
+
+    const assigned = await tx.select({ id: submission.id }).from(submission).where(eq(submission.ownerId, found.id));
+    const currentFingerprint = computeAccountFingerprint({
+      userId: found.id,
+      status: found.status,
+      updatedAt: found.updatedAt,
+      assignedProjectIds: assigned.map((r) => r.id),
+    });
+    if (currentFingerprint !== expectedFingerprint) {
+      return { kind: "conflict" as const };
+    }
+
     const now = new Date();
     await tx
       .update(user)

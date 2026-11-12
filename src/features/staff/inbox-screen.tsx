@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { Check, Copy, Link2 } from "lucide-react";
+import { Check, Copy, Link2, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import type { PublishedLinksSummary } from "@/features/questionnaire/slugs";
 import {
   Select,
@@ -73,7 +74,7 @@ export function InboxScreen({
 }: {
   rows: InboxRow[];
   counts: InboxCounts | null;
-  owners: { id: string; name: string }[];
+  owners: { id: string; name: string; deactivated?: boolean }[];
   viewerIsAdmin: boolean;
   filters: InboxFilters;
   serviceLabel: { en: string; ar: string };
@@ -87,6 +88,50 @@ export function InboxScreen({
   const searchParams = useSearchParams();
   const [linksOpen, setLinksOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [prevFiltersQ, setPrevFiltersQ] = useState(filters.q || "");
+  const [query, setQuery] = useState(filters.q || "");
+  const [isPending, startTransition] = useTransition();
+  const requestSeq = useRef(0);
+
+  if (prevFiltersQ !== (filters.q || "")) {
+    setPrevFiltersQ(filters.q || "");
+    setQuery(filters.q || "");
+  }
+
+  useEffect(() => {
+    const currentQ = searchParams.get("q") ?? "";
+    if (query === currentQ) return;
+
+    const timeout = window.setTimeout(() => {
+      const thisReq = ++requestSeq.current;
+      const next = new URLSearchParams(searchParams.toString());
+      const trimmed = query.trim();
+      if (trimmed) next.set("q", trimmed);
+      else next.delete("q");
+      const target = next.toString() ? `/staff?${next.toString()}` : "/staff";
+      startTransition(() => {
+        if (thisReq === requestSeq.current) {
+          router.replace(target, { scroll: false });
+        }
+      });
+    }, 300);
+
+    return () => window.clearTimeout(timeout);
+  }, [query, router, searchParams]);
+
+  function handleClearSearch() {
+    setQuery("");
+    setPrevFiltersQ("");
+    const thisReq = ++requestSeq.current;
+    const next = new URLSearchParams(searchParams.toString());
+    next.delete("q");
+    const target = next.toString() ? `/staff?${next.toString()}` : "/staff";
+    startTransition(() => {
+      if (thisReq === requestSeq.current) {
+        router.replace(target, { scroll: false });
+      }
+    });
+  }
 
   async function copyUrl(key: string, url: string) {
     try {
@@ -106,10 +151,18 @@ export function InboxScreen({
 
   function apply(key: keyof InboxFilters, value: string) {
     const next = new URLSearchParams(searchParams.toString());
+    const currentQ = query.trim();
+    if (currentQ) next.set("q", currentQ);
+    else next.delete("q");
     if (!value || value === "all") next.delete(key);
     else next.set(key, value);
-    const query = next.toString();
-    router.replace(query ? `/staff?${query}` : "/staff");
+    const target = next.toString() ? `/staff?${next.toString()}` : "/staff";
+    const thisReq = ++requestSeq.current;
+    startTransition(() => {
+      if (thisReq === requestSeq.current) {
+        router.replace(target, { scroll: false });
+      }
+    });
   }
 
   function formatDate(value: string) {
@@ -131,69 +184,22 @@ export function InboxScreen({
 
   return (
     <div className="flex w-full flex-col gap-4 lg:gap-6">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="grid gap-1">
           <h1 className="text-xl font-bold tracking-tight lg:text-2xl">{t("inbox")}</h1>
           <p className="text-sm text-muted-foreground">
             {viewerIsAdmin ? t("inboxLead") : t("inboxOwn")}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!publicLinks.hasPublishedQuestionnaire}
-            onClick={() => setLinksOpen(true)}
-          >
-            <Link2 className="size-4 inline-start" />
-            {t("liveLinksButton")}
-          </Button>
-          <Select value={filters.stage || "all"} onValueChange={(value) => apply("stage", value)}>
-            <SelectTrigger className="w-44" aria-label={t("stage")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("allStages")}</SelectItem>
-              {INBOX_STAGES.map((stage) => (
-                <SelectItem key={stage} value={stage}>
-                  {stageLabel(stage)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={filters.serviceId || "all"}
-            onValueChange={(value) => apply("serviceId", value)}
-          >
-            <SelectTrigger className="w-44" aria-label={concept}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("allTypes")}</SelectItem>
-              {typeKeys.map((type) => (
-                <SelectItem key={type} value={type}>
-                  {typeLabel(type)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {viewerIsAdmin ? (
-            <Select value={filters.owner || "all"} onValueChange={(value) => apply("owner", value)}>
-              <SelectTrigger className="w-44" aria-label={t("owner")}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t("allOwners")}</SelectItem>
-                <SelectItem value="unassigned">{t("unassigned")}</SelectItem>
-                {owners.map((owner) => (
-                  <SelectItem key={owner.id} value={owner.id}>
-                    {owner.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : null}
-        </div>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!publicLinks.hasPublishedQuestionnaire}
+          onClick={() => setLinksOpen(true)}
+        >
+          <Link2 className="size-4 inline-start" />
+          {t("liveLinksButton")}
+        </Button>
       </div>
 
       {counts ? (
@@ -222,7 +228,84 @@ export function InboxScreen({
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative w-full sm:w-72 md:w-80">
+          <label htmlFor="inbox-search" className="sr-only">
+            {t("searchInbox")}
+          </label>
+          <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            id="inbox-search"
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("searchInboxPlaceholder")}
+            aria-label={t("searchInbox")}
+            className="ps-8 pe-8"
+          />
+          {query ? (
+            <button
+              type="button"
+              onClick={handleClearSearch}
+              className="absolute end-2 top-1/2 -translate-y-1/2 rounded-sm p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={t("clearSearch")}
+            >
+              <X className="size-4" />
+            </button>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={filters.stage || "all"} onValueChange={(value) => apply("stage", value)}>
+            <SelectTrigger className="w-full sm:w-44" aria-label={t("stage")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t("allStages")}</SelectItem>
+              {INBOX_STAGES.map((stage) => (
+                <SelectItem key={stage} value={stage}>
+                  {stageLabel(stage)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
+            value={filters.serviceId || "all"}
+            onValueChange={(value) => apply("serviceId", value)}
+          >
+            <SelectTrigger className="w-full sm:w-44" aria-label={concept}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t("allTypes")}</SelectItem>
+              {typeKeys.map((type) => (
+                <SelectItem key={type} value={type}>
+                  {typeLabel(type)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {viewerIsAdmin ? (
+            <Select value={filters.owner || "all"} onValueChange={(value) => apply("owner", value)}>
+              <SelectTrigger className="w-full sm:w-44" aria-label={t("owner")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t("allOwners")}</SelectItem>
+                <SelectItem value="unassigned">{t("unassigned")}</SelectItem>
+                {owners.map((owner) => (
+                  <SelectItem key={owner.id} value={owner.id}>
+                    {owner.deactivated
+                      ? `${owner.name} (${t("statusDeactivated")})`
+                      : owner.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
+        </div>
+      </div>
+
+      <div className={`overflow-hidden rounded-xl border bg-card shadow-sm transition-opacity duration-150 ${isPending ? "opacity-60" : "opacity-100"}`}>
         <Table>
           <TableHeader>
             <TableRow>
@@ -239,8 +322,28 @@ export function InboxScreen({
           <TableBody>
             {rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
-                  {t("empty")}
+                <TableCell colSpan={8} className="py-12 text-center text-muted-foreground">
+                  {filters.q ? (
+                    <div className="flex flex-col items-center justify-center gap-2 py-4">
+                      <p className="text-sm font-medium text-foreground">
+                        {t("noSearchResults", { query: filters.q })}
+                      </p>
+                      <p className="max-w-sm text-xs text-muted-foreground">
+                        {t("noSearchResultsHint")}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleClearSearch}
+                        className="mt-2"
+                      >
+                        {t("clearSearch")}
+                      </Button>
+                    </div>
+                  ) : (
+                    t("empty")
+                  )}
                 </TableCell>
               </TableRow>
             ) : (

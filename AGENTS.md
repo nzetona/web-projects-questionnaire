@@ -7,3 +7,14 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Workflow Rules
+
+- Keep approved tasks narrowly scoped.
+- Inspect relevant files only; reuse existing components and helpers.
+- Batch independent searches and reads.
+- Implement without repeated planning once authorized.
+- Run relevant checks after the final edit; repeat only for changes or failures.
+- Avoid unrelated refactoring and lengthy reports.
+- Stop with reviewable changes. Do not commit without approval.
+

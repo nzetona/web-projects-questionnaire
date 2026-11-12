@@ -32,10 +32,23 @@ function copy(value: { en: string; ar: string }, locale: "en" | "ar") {
   return value[locale] || value.en;
 }
 
-function Field({ label, error, children }: { label: string; error?: string; children: ReactNode }) {
+function Field({
+  label,
+  required,
+  error,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  error?: string;
+  children: ReactNode;
+}) {
   return (
     <label className={fieldClass}>
-      <span className="text-sm font-medium">{label}</span>
+      <span className="text-sm font-medium">
+        {label}
+        {required ? <span className="text-destructive"> *</span> : null}
+      </span>
       {children}
       {error ? <span className="text-sm text-destructive">{error}</span> : null}
     </label>
@@ -105,7 +118,25 @@ export function questionIssues(
     });
     if ((question.options?.length ?? 0) === 0) issues.push({ tab: "answer", field: "options", message: t("optionLabelRequired") });
   }
-  if (placements.length === 0) issues.push({ tab: "placement", field: "placement", message: t("placementRequired") });
+  const currentPlacement = placements[0];
+  const hasValidPlacement =
+    placements.length === 1 &&
+    Boolean(currentPlacement?.scope) &&
+    Boolean(currentPlacement?.stepId) &&
+    (currentPlacement.scope === "initial"
+      ? definition.sharedLayout.initial.some((step) => step.stepId === currentPlacement.stepId)
+      : currentPlacement.scope === "terminal"
+        ? definition.sharedLayout.terminal.some((step) => step.stepId === currentPlacement.stepId)
+        : definition.services.some((s) => s.id === currentPlacement.scope) &&
+          Boolean(
+            definition.flows
+              .find((flow) => flow.serviceId === currentPlacement.scope)
+              ?.steps.some((step) => step.stepId === currentPlacement.stepId),
+          ));
+
+  if (!hasValidPlacement) {
+    issues.push({ tab: "placement", field: "placement", message: t("placementRequired") });
+  }
   if (placements.length > 1) issues.push({ tab: "placement", field: "placement", message: t("placementOnce") });
   const shared = placements.some((place) => place.scope === "initial" || place.scope === "terminal");
   if (shared && placements.some((place) => place.scope !== "initial" && place.scope !== "terminal")) {
@@ -118,6 +149,7 @@ export function questionIssues(
     issues.push({ tab: "placement", field: "placement", message: t("protectedPlacement") });
   }
   for (const place of placements) {
+    if (!place.scope || !place.stepId) continue;
     const earlier = earlierQuestionIds(definition, place.scope, place.stepId, question.id);
     const builder = readBuilder(place.visibleWhen);
     if ((selector || contact) && place.visibleWhen.op !== "always") issues.push({ tab: "conditions", field: place.scope, message: t("protectedAlways") });
@@ -155,9 +187,11 @@ export function questionIssues(
     };
     collectNoticeLeaves(question.notice.when);
 
-    const allowedSourcesByPlacement = placements.map((place) =>
-      new Set([question.id, ...earlierQuestionIds(definition, place.scope, place.stepId, question.id)]),
-    );
+    const allowedSourcesByPlacement = placements
+      .filter((place) => Boolean(place.scope && place.stepId))
+      .map((place) =>
+        new Set([question.id, ...earlierQuestionIds(definition, place.scope, place.stepId, question.id)]),
+      );
     for (const rule of noticeLeaves) {
       const source = rule.field === question.id
         ? question
@@ -204,6 +238,7 @@ export function QuestionDialog({
   onApply,
   onCancel,
   onManageTypes,
+  onOpenService,
 }: {
   definition: QuestionnaireV2;
   locale: "en" | "ar";
@@ -217,6 +252,7 @@ export function QuestionDialog({
   onApply: () => void;
   onCancel: () => void;
   onManageTypes: () => void;
+  onOpenService?: (serviceId: string) => void;
 }) {
   const t = useTranslations("staff");
   const { ask, confirm } = useConfirmDialog();
@@ -232,6 +268,30 @@ export function QuestionDialog({
       ? definition.questions.map((item) => (item.id === question.id ? question : item))
       : [...definition.questions, question],
   };
+
+  function handleOpenService(serviceId: string) {
+    const hasEnteredContent =
+      Boolean(question.label.en.trim()) ||
+      Boolean(question.label.ar.trim()) ||
+      Boolean(question.help?.en?.trim()) ||
+      Boolean(question.help?.ar?.trim()) ||
+      (question.options?.length ?? 0) > 0;
+
+    if (hasEnteredContent) {
+      ask({
+        title: t("discardTitle"),
+        message: t("unsavedWarning"),
+        confirmLabel: t("discardAction"),
+        cancelLabel: t("keepEditing"),
+        destructive: true,
+        onConfirm: () => {
+          onOpenService?.(serviceId);
+        },
+      });
+      return;
+    }
+    onOpenService?.(serviceId);
+  }
 
   function apply() {
     const next = questionIssues(effectiveDefinition, question, placements, t);
@@ -303,10 +363,10 @@ export function QuestionDialog({
                 </Button>
               </div>
             </div>
-            <Field label={t("questionTextEnglish")} error={error("en")}>
+            <Field label={t("questionTextEnglish")} required error={error("en")}>
               <Textarea value={question.label.en} onChange={(event) => onQuestion({ ...question, label: { ...question.label, en: event.target.value } })} />
             </Field>
-            <Field label={t("questionTextArabic")} error={error("ar")}>
+            <Field label={t("questionTextArabic")} required error={error("ar")}>
               <Textarea dir="rtl" value={question.label.ar} onChange={(event) => onQuestion({ ...question, label: { ...question.label, ar: event.target.value } })} />
             </Field>
             <Field label={t("helpTextEnglish")} error={error("help")}>
@@ -321,7 +381,16 @@ export function QuestionDialog({
           <AnswerSettings definition={effectiveDefinition} locale={locale} question={question} selector={selector} error={error} onQuestion={onQuestion} onType={changeType} onManageTypes={onManageTypes} />
         ) : null}
         {dialogTab === "placement" ? (
-          <PlacementSettings definition={effectiveDefinition} locale={locale} question={question} placements={placements} locked={locked} error={error("placement")} onChange={onPlacements} />
+          <PlacementSettings
+            definition={effectiveDefinition}
+            locale={locale}
+            question={question}
+            placements={placements}
+            locked={locked}
+            error={error("placement")}
+            onChange={onPlacements}
+            onOpenService={onOpenService ? handleOpenService : undefined}
+          />
         ) : null}
         {dialogTab === "conditions" ? (
           <ConditionSettings definition={effectiveDefinition} locale={locale} question={question} placements={placements} locked={locked} error={error} onChange={onPlacements} onQuestion={onQuestion} />
@@ -434,10 +503,10 @@ function ChoiceEditor({
             <Field label={t("optionId")}>
               <Input dir="ltr" className="text-start" value={option.value} readOnly />
             </Field>
-            <Field label={t("optionEnglish")} error={error(`option-${index}`)}>
+            <Field label={t("optionEnglish")} required error={error(`option-${index}`)}>
               <Input value={option.label.en} onChange={(event) => update(options.map((item, itemIndex) => itemIndex === index ? { ...item, label: { ...item.label, en: event.target.value } } : item))} />
             </Field>
-            <Field label={t("optionArabic")}>
+            <Field label={t("optionArabic")} required>
               <Input dir="rtl" value={option.label.ar} onChange={(event) => update(options.map((item, itemIndex) => itemIndex === index ? { ...item, label: { ...item.label, ar: event.target.value } } : item))} />
             </Field>
             {question.type === "multi_choice" ? (
@@ -489,6 +558,7 @@ function PlacementSettings({
   locked,
   error,
   onChange,
+  onOpenService,
 }: {
   definition: QuestionnaireV2;
   locale: "en" | "ar";
@@ -497,20 +567,28 @@ function PlacementSettings({
   locked: boolean;
   error?: string;
   onChange: (placements: PlacementDraft[]) => void;
+  onOpenService?: (serviceId: string) => void;
 }) {
   const t = useTranslations("staff");
   const concept = copy(definition.serviceLabel, locale);
   const current = placements[0];
-  const shared = current?.scope === "initial" || current?.scope === "terminal";
+  const shared = current ? current.scope === "initial" || current.scope === "terminal" : false;
   const sharedSteps = [...definition.sharedLayout.initial, ...definition.sharedLayout.terminal];
   function stepsFor(typeId: string) {
     return definition.flows.find((flow) => flow.serviceId === typeId)?.steps ?? [];
   }
-  const serviceId = shared ? "" : current?.scope ?? definition.services[0]?.id ?? "";
+  const serviceId = shared ? "" : current?.scope ?? "";
   const service = definition.services.find((item) => item.id === serviceId);
   const step = definition.steps.find((item) => item.id === current?.stepId);
+  const availableSteps = serviceId ? stepsFor(serviceId) : [];
+
   function position(scope: string, stepId: string) {
-    const steps = scope === "initial" ? definition.sharedLayout.initial : scope === "terminal" ? definition.sharedLayout.terminal : stepsFor(scope);
+    const steps =
+      scope === "initial"
+        ? definition.sharedLayout.initial
+        : scope === "terminal"
+          ? definition.sharedLayout.terminal
+          : stepsFor(scope);
     const entry = steps.find((item) => item.stepId === stepId);
     const index = entry?.questions.findIndex((item) => item.questionId === question.id) ?? -1;
     return index >= 0 ? index + 1 : (entry?.questions.length ?? 0) + 1;
@@ -519,48 +597,14 @@ function PlacementSettings({
     <div className="grid gap-4">
       <p className="text-sm text-muted-foreground">{t("ownedPlacementHelp", { label: concept })}</p>
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      {!shared && service ? (
+      {!shared && service && step ? (
         <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm">
           {copy(service.label, locale)}
-          {step ? ` · ${copy(step.title, locale)}` : ""}
+          {` · ${copy(step.title, locale)}`}
         </p>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant={shared ? "default" : "outline"}
-          disabled={locked}
-          onClick={() => {
-            const existing = placements.find((place) => place.scope === "initial" || place.scope === "terminal");
-            if (existing) {
-              onChange([existing]);
-              return;
-            }
-            const first = definition.sharedLayout.terminal[0] ?? definition.sharedLayout.initial[0];
-            if (!first) return;
-            const scope = definition.sharedLayout.initial.some((item) => item.stepId === first.stepId) ? "initial" : "terminal";
-            onChange([{ scope, stepId: first.stepId, visibleWhen: current?.visibleWhen ?? { op: "always" } }]);
-          }}
-        >
-          {t("placementShared")}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={shared ? "outline" : "default"}
-          disabled={locked}
-          onClick={() => {
-            const firstService = definition.services[0]?.id ?? "";
-            const firstStep = stepsFor(firstService)[0]?.stepId ?? "";
-            onChange([{ scope: firstService, stepId: firstStep, visibleWhen: current?.visibleWhen ?? { op: "always" } }]);
-          }}
-        >
-          {t("placementSelected", { label: concept })}
-        </Button>
-      </div>
       {shared ? (
-        <Field label={t("step")}>
+        <Field label={t("step")} required>
           <OptionSelect
             label={t("step")}
             className="w-full"
@@ -578,37 +622,87 @@ function PlacementSettings({
         </Field>
       ) : (
         <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
-          <Field label={concept}>
+          <Field label={concept} required>
             <OptionSelect
               label={concept}
               className="w-full"
               disabled={locked}
-              value={serviceId}
-              onValueChange={(nextServiceId) => {
-                const stepId = stepsFor(nextServiceId)[0]?.stepId ?? "";
-                onChange([{ scope: nextServiceId, stepId, visibleWhen: current?.visibleWhen ?? { op: "always" } }]);
+              value={serviceId || "none"}
+              onValueChange={(nextValue) => {
+                const nextServiceId = nextValue === "none" ? "" : nextValue;
+                if (!nextServiceId) {
+                  onChange([]);
+                  return;
+                }
+                const steps = stepsFor(nextServiceId);
+                const isCompatible = steps.some((item) => item.stepId === current?.stepId);
+                const nextStepId = isCompatible ? (current?.stepId ?? "") : "";
+                onChange([
+                  {
+                    scope: nextServiceId,
+                    stepId: nextStepId,
+                    visibleWhen: current?.visibleWhen ?? { op: "always" },
+                  },
+                ]);
               }}
-              options={definition.services.map((type) => ({ value: type.id, label: copy(type.label, locale) }))}
+              options={[
+                { value: "none", label: t("selectService") },
+                ...definition.services.map((type) => ({ value: type.id, label: copy(type.label, locale) })),
+              ]}
             />
           </Field>
-          <Field label={t("step")}>
+          <Field label={t("step")} required>
             <OptionSelect
               label={t("step")}
               className="w-full"
-              disabled={locked || !serviceId}
-              value={current?.stepId ?? ""}
-              onValueChange={(stepId) =>
-                onChange([{ scope: serviceId, stepId, visibleWhen: current?.visibleWhen ?? { op: "always" } }])
-              }
-              options={stepsFor(serviceId).map((entry) => ({
-                value: entry.stepId,
-                label: copy(definition.steps.find((item) => item.id === entry.stepId)?.title ?? { en: entry.stepId, ar: entry.stepId }, locale),
-              }))}
+              disabled={locked || !serviceId || availableSteps.length === 0}
+              value={current?.stepId || "none"}
+              onValueChange={(nextValue) => {
+                const nextStepId = nextValue === "none" ? "" : nextValue;
+                onChange([
+                  {
+                    scope: serviceId,
+                    stepId: nextStepId,
+                    visibleWhen: current?.visibleWhen ?? { op: "always" },
+                  },
+                ]);
+              }}
+              options={[
+                { value: "none", label: t("selectStep") },
+                ...availableSteps.map((entry) => ({
+                  value: entry.stepId,
+                  label: copy(
+                    definition.steps.find((item) => item.id === entry.stepId)?.title ?? {
+                      en: entry.stepId,
+                      ar: entry.stepId,
+                    },
+                    locale,
+                  ),
+                })),
+              ]}
             />
           </Field>
-          <Field label={t("positionColumn")}>
-            <Input value={current ? String(position(current.scope, current.stepId)) : ""} readOnly />
-          </Field>
+          {serviceId && current?.stepId ? (
+            <Field label={t("positionColumn")}>
+              <Input value={String(position(serviceId, current.stepId))} readOnly />
+            </Field>
+          ) : null}
+          {serviceId && availableSteps.length === 0 ? (
+            <div className="grid gap-2 rounded-lg border border-dashed p-3 sm:col-span-2">
+              <p className="text-sm text-muted-foreground">{t("addStepInServiceFirst")}</p>
+              {onOpenService ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="w-fit"
+                  onClick={() => onOpenService(serviceId)}
+                >
+                  {t("openServiceEditor")}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       )}
       <p className="text-sm text-muted-foreground">{t("copyInsteadOfShare")}</p>

@@ -293,7 +293,10 @@ export function ServiceWorkspace({
     <div className="grid gap-3">
       <div className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2">
         <Label className={fieldLabelClass}>
-          {t("englishName")}
+          <span>
+            {t("englishName")}
+            <span className="text-destructive"> *</span>
+          </span>
           <Input
             value={definition.serviceLabel.en}
             onChange={(event) => {
@@ -307,7 +310,10 @@ export function ServiceWorkspace({
           />
         </Label>
         <Label className={fieldLabelClass}>
-          {t("arabicName")}
+          <span>
+            {t("arabicName")}
+            <span className="text-destructive"> *</span>
+          </span>
           <Input
             dir="rtl"
             value={definition.serviceLabel.ar}
@@ -957,7 +963,10 @@ function ServiceEditor({
             </p>
           ) : null}
           <Label className={fieldLabelClass}>
-            {t("englishName")}
+            <span>
+              {t("englishName")}
+              <span className="text-destructive"> *</span>
+            </span>
             <Input
               value={label.en}
               aria-invalid={detailsError?.field === "label.en"}
@@ -972,7 +981,10 @@ function ServiceEditor({
             />
           </Label>
           <Label className={fieldLabelClass}>
-            {t("arabicName")}
+            <span>
+              {t("arabicName")}
+              <span className="text-destructive"> *</span>
+            </span>
             <Input
               dir="rtl"
               value={label.ar}
@@ -985,7 +997,10 @@ function ServiceEditor({
           </Label>
           <div className="grid gap-1.5">
             <Label className={fieldLabelClass}>
-              {t("serviceSlug")}
+              <span>
+                {t("serviceSlug")}
+                <span className="text-destructive"> *</span>
+              </span>
               <Input
                 dir="ltr"
                 value={slug}
@@ -1047,7 +1062,10 @@ function ServiceEditor({
             </div>
           ) : null}
           <Label className={fieldLabelClass}>
-            {t("englishDescription")}
+            <span>
+              {t("englishDescription")}
+              <span className="text-destructive"> *</span>
+            </span>
             <Textarea
               value={description.en}
               aria-invalid={detailsError?.field === "description.en"}
@@ -1058,7 +1076,10 @@ function ServiceEditor({
             />
           </Label>
           <Label className={fieldLabelClass}>
-            {t("arabicDescription")}
+            <span>
+              {t("arabicDescription")}
+              <span className="text-destructive"> *</span>
+            </span>
             <Textarea
               dir="rtl"
               value={description.ar}
@@ -1418,11 +1439,17 @@ function ServiceOutline({
           </DialogHeader>
           <div className="grid gap-3">
             <Label className={fieldLabelClass}>
-              {t("englishName")}
+              <span>
+                {t("englishName")}
+                <span className="text-destructive"> *</span>
+              </span>
               <Input value={stepTitle.en} onChange={(event) => setStepTitle({ ...stepTitle, en: event.target.value })} />
             </Label>
             <Label className={fieldLabelClass}>
-              {t("arabicName")}
+              <span>
+                {t("arabicName")}
+                <span className="text-destructive"> *</span>
+              </span>
               <Input dir="rtl" value={stepTitle.ar} onChange={(event) => setStepTitle({ ...stepTitle, ar: event.target.value })} />
             </Label>
           </div>

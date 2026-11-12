@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
+import { eq } from "drizzle-orm";
 import { Loader } from "@/components/ui/loader";
 import { emptyPartyTotals } from "@/features/estimates/money";
 import { ProjectDenied, ProjectScreen } from "@/features/staff/project-screen";
@@ -44,7 +45,13 @@ async function ProjectLoader({ params }: { params: Promise<{ id: string }> }) {
   const catalog = await listCatalog();
   const assessment = await loadEstimateAssessment(actor, id);
   const owners =
-    actor.role === "admin" ? await db.select({ id: user.id, name: user.name }).from(user).orderBy(user.name) : [];
+    actor.role === "admin"
+      ? await db
+          .select({ id: user.id, name: user.name })
+          .from(user)
+          .where(eq(user.status, "active"))
+          .orderBy(user.name)
+      : [];
 
   return (
     <ProjectScreen

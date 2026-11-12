@@ -37,7 +37,9 @@ export function SignInForm() {
           <p className="text-sm text-muted-foreground">Accounts are created by an administrator.</p>
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="email">Email</Label>
+          <Label htmlFor="email">
+            Email <span className="text-destructive">*</span>
+          </Label>
           <Input
             id="email"
             name="email"
@@ -49,7 +51,9 @@ export function SignInForm() {
           />
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="password">Password</Label>
+          <Label htmlFor="password">
+            Password <span className="text-destructive">*</span>
+          </Label>
           <Input
             id="password"
             name="password"

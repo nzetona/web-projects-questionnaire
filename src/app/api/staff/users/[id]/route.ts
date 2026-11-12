@@ -49,9 +49,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     result = await deactivateUser(current, id, password, assignment(row.assignmentAction), typeof row.reassignTo === "string" ? row.reassignTo : null);
   } else if (row.action === "archive") {
     const action = row.assignmentAction === "reassign" ? "reassign" : "unassign";
-    result = await archiveUser(current, id, password, action, typeof row.reassignTo === "string" ? row.reassignTo : null);
+    const fingerprint = typeof row.expectedFingerprint === "string" ? row.expectedFingerprint : "";
+    result = await archiveUser(current, id, password, action, typeof row.reassignTo === "string" ? row.reassignTo : null, fingerprint);
   } else if (row.action === "restore") {
-    result = await restoreUser(current, id);
+    const fingerprint = typeof row.expectedFingerprint === "string" ? row.expectedFingerprint : "";
+    result = await restoreUser(current, id, fingerprint);
   } else if (row.action === "reactivate") result = await reactivateUser(current, id);
   else if (row.action === "resend") {
     result = await resendInvitation(current, id, undefined, locale, row.providerNotAccepted === true, row.dispatchAbandoned === true);

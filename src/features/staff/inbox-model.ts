@@ -65,9 +65,15 @@ export function filterInboxRows(rows: InboxRow[], filters: InboxFilters): InboxR
     if (filters.owner === "unassigned" && row.ownerId) return false;
     if (filters.owner && filters.owner !== "unassigned" && row.ownerId !== filters.owner) return false;
     if (!query) return true;
-    const haystack = [row.publicReference, row.projectName, row.contactName, row.contactEmail]
-      .join(" ")
-      .toLowerCase();
-    return haystack.includes(query);
+    const fields = [row.publicReference, row.projectName, row.contactName, row.contactEmail]
+      .filter(Boolean)
+      .map((field) => field.toLowerCase());
+    const haystack = fields.join(" ");
+    if (haystack.includes(query)) return true;
+    const words = query.split(/\s+/).filter(Boolean);
+    if (words.length > 1 && words.every((word) => haystack.includes(word))) {
+      return true;
+    }
+    return false;
   });
 }

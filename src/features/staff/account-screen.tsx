@@ -66,7 +66,10 @@ export function AccountScreen({ user }: { user: { name: string; email: string; r
       <h1 className="text-xl font-semibold">{t("myAccount")}</h1>
       <form onSubmit={saveName} className="grid gap-3 rounded-xl border bg-card p-4">
         <label className="grid gap-1.5" htmlFor="account-name">
-          <span className="text-sm font-medium">{t("nameColumn")}</span>
+          <span className="text-sm font-medium">
+            {t("nameColumn")}
+            <span className="text-destructive"> *</span>
+          </span>
           <Input id="account-name" value={name} onChange={(event) => setName(event.target.value)} required />
         </label>
         <label className="grid gap-1.5">
@@ -79,15 +82,24 @@ export function AccountScreen({ user }: { user: { name: string; email: string; r
       <form onSubmit={savePassword} className="grid gap-3 rounded-xl border bg-card p-4">
         <p className="text-sm text-muted-foreground">{t("passwordPolicy")}</p>
         <label className="grid gap-1.5" htmlFor="account-current">
-          <span className="text-sm font-medium">{t("currentPassword")}</span>
+          <span className="text-sm font-medium">
+            {t("currentPassword")}
+            <span className="text-destructive"> *</span>
+          </span>
           <Input id="account-current" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required />
         </label>
         <label className="grid gap-1.5" htmlFor="account-password">
-          <span className="text-sm font-medium">{t("newPassword")}</span>
+          <span className="text-sm font-medium">
+            {t("newPassword")}
+            <span className="text-destructive"> *</span>
+          </span>
           <Input id="account-password" type="password" autoComplete="new-password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required />
         </label>
         <label className="grid gap-1.5" htmlFor="account-confirm">
-          <span className="text-sm font-medium">{t("confirmPassword")}</span>
+          <span className="text-sm font-medium">
+            {t("confirmPassword")}
+            <span className="text-destructive"> *</span>
+          </span>
           <Input id="account-confirm" type="password" autoComplete="new-password" minLength={8} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required />
         </label>
         <Button type="submit" disabled={pending}>{t("saveChanges")}</Button>

@@ -87,7 +87,9 @@ export function ForgotPasswordForm() {
           </div>
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="email">{text.email}</Label>
+          <Label htmlFor="email">
+            {text.email} <span className="text-destructive">*</span>
+          </Label>
           <Input
             id="email"
             name="email"

@@ -111,47 +111,50 @@ export async function updateProject(actor: ProjectActor, submissionId: string, p
   if (patch.stage !== undefined && !knownStage(patch.stage)) return { kind: "invalid" as const };
 
   const ownerId = patch.ownerId === "" ? null : patch.ownerId;
-  if (ownerId) {
-    const [owner] = await db.select({ id: user.id, status: user.status }).from(user).where(eq(user.id, ownerId)).limit(1);
-    if (!owner || owner.status !== "active") return { kind: "invalid" as const };
-  }
-
   const values: { stage?: InboxStage; ownerId?: string | null } = {};
   if (patch.stage !== undefined && knownStage(patch.stage)) values.stage = patch.stage;
   if (patch.ownerId !== undefined) values.ownerId = ownerId ?? null;
   if (Object.keys(values).length === 0) return { kind: "invalid" as const };
 
-  const [existing] = await db
-    .select({ id: submission.id, stage: submission.stage, ownerId: submission.ownerId })
-    .from(submission)
-    .where(eq(submission.id, submissionId))
-    .limit(1);
-  if (!existing) return { kind: "not_found" as const };
+  return db.transaction(async (tx) => {
+    if (ownerId) {
+      const [owner] = await tx.select({ id: user.id, status: user.status }).from(user).where(eq(user.id, ownerId)).for("update").limit(1);
+      if (!owner || owner.status !== "active") return { kind: "invalid" as const };
+    }
 
-  await db.update(submission).set(values).where(eq(submission.id, submissionId));
+    const [existing] = await tx
+      .select({ id: submission.id, stage: submission.stage, ownerId: submission.ownerId })
+      .from(submission)
+      .where(eq(submission.id, submissionId))
+      .for("update")
+      .limit(1);
+    if (!existing) return { kind: "not_found" as const };
 
-  if (values.stage && values.stage !== existing.stage) {
-    await recordProjectActivity(db, {
-      submissionId,
-      actorId: actor.id,
-      kind: "stage_changed",
-      detail: { from: existing.stage, to: values.stage },
-    });
-  }
-  if (values.ownerId !== undefined && values.ownerId !== existing.ownerId) {
-    const ids = [existing.ownerId, values.ownerId].filter((id): id is string => Boolean(id));
-    const names = ids.length
-      ? await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids))
-      : [];
-    const nameOf = (id: string | null) => names.find((item) => item.id === id)?.name ?? null;
-    await recordProjectActivity(db, {
-      submissionId,
-      actorId: actor.id,
-      kind: "owner_changed",
-      detail: { from: nameOf(existing.ownerId), to: nameOf(values.ownerId ?? null) },
-    });
-  }
-  return { kind: "ok" as const };
+    await tx.update(submission).set(values).where(eq(submission.id, submissionId));
+
+    if (values.stage && values.stage !== existing.stage) {
+      await recordProjectActivity(tx, {
+        submissionId,
+        actorId: actor.id,
+        kind: "stage_changed",
+        detail: { from: existing.stage, to: values.stage },
+      });
+    }
+    if (values.ownerId !== undefined && values.ownerId !== existing.ownerId) {
+      const ids = [existing.ownerId, values.ownerId].filter((id): id is string => Boolean(id));
+      const names = ids.length
+        ? await tx.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids))
+        : [];
+      const nameOf = (id: string | null) => names.find((item) => item.id === id)?.name ?? null;
+      await recordProjectActivity(tx, {
+        submissionId,
+        actorId: actor.id,
+        kind: "owner_changed",
+        detail: { from: nameOf(existing.ownerId), to: nameOf(values.ownerId ?? null) },
+      });
+    }
+    return { kind: "ok" as const };
+  });
 }
 
 export async function addProjectNote(actor: ProjectActor, submissionId: string, rawBody: string) {

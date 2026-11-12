@@ -619,7 +619,15 @@ export function QuestionnaireEditor({
     if (existingPlacements.length > 0) {
       setPlacements(existingPlacements.slice(0, 1));
     } else if (serviceId && stepId) {
-      setPlacements([{ scope: serviceId, stepId, visibleWhen: { op: "always" } }]);
+      const flow = currentDefinition.flows.find((f) => f.serviceId === serviceId);
+      const isStepValid = Boolean(flow?.steps.some((s) => s.stepId === stepId));
+      if (isStepValid) {
+        setPlacements([{ scope: serviceId, stepId, visibleWhen: { op: "always" } }]);
+      } else {
+        setPlacements([{ scope: serviceId, stepId: "", visibleWhen: { op: "always" } }]);
+      }
+    } else if (serviceId) {
+      setPlacements([{ scope: serviceId, stepId: "", visibleWhen: { op: "always" } }]);
     } else {
       setPlacements([]);
     }
@@ -935,6 +943,13 @@ export function QuestionnaireEditor({
               setQuestion(null);
               setTab("services");
             }}
+            onOpenService={(serviceId) => {
+              setOpenId(null);
+              setQuestion(null);
+              setDialogDirty(false);
+              setFocusServiceId(serviceId);
+              setTab("services");
+            }}
           />
         ) : null}
       </Dialog>
@@ -953,7 +968,10 @@ export function QuestionnaireEditor({
               </ul>
             </div>
             <Label className={fieldLabelClass}>
-              {t("changeSummary")}
+              <span>
+                {t("changeSummary")}
+                <span className="text-destructive"> *</span>
+              </span>
               <Input value={summary} onChange={(event) => setSummary(event.target.value)} />
             </Label>
             {publishIssues.map((issue) => (
@@ -1006,7 +1024,10 @@ export function QuestionnaireEditor({
                           : t("serviceSlugInvalid")}
                     </p>
                     <Label className={fieldLabelClass}>
-                      {t("restoreSlugOverrideLabel", { service: copy(item.serviceLabel, locale) })}
+                      <span>
+                        {t("restoreSlugOverrideLabel", { service: copy(item.serviceLabel, locale) })}
+                        <span className="text-destructive"> *</span>
+                      </span>
                       <Input
                         dir="ltr"
                         value={value}
@@ -1102,8 +1123,6 @@ function QuestionsTable({
   const [moreFilters, setMoreFilters] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [createServiceId, setCreateServiceId] = useState(definition.services[0]?.id ?? "");
-  const [createStepId, setCreateStepId] = useState("");
 
   const names = useMemo(() => {
     const map = new Map<string, string>();
@@ -1162,6 +1181,15 @@ function QuestionsTable({
   const visible = pageSlice(rows, page, pageSize);
   const extraFilters = [answerFilter, requiredFilter, conditionFilter].filter((value) => value !== "all").length;
 
+  const filteredService = definition.services.find((type) => type.id === typeFilter);
+  const flow = filteredService ? definition.flows.find((f) => f.serviceId === filteredService.id) : null;
+  const isStepValidInService = Boolean(flow?.steps.some((step) => step.stepId === stepFilter));
+
+  const prefillPlacement =
+    filteredService && isStepValidInService
+      ? { serviceId: filteredService.id, stepId: stepFilter }
+      : undefined;
+
   return (
     <div className="grid gap-2">
       <HelpNote summary={t("orderingShort", { label: concept })} detail={t("orderingNeedsFilter")} />
@@ -1175,38 +1203,9 @@ function QuestionsTable({
           setPage(1);
         }}
         action={
-          <div className="flex flex-wrap items-center gap-2">
-            <OptionSelect
-              label={concept}
-              value={createServiceId || "none"}
-              onValueChange={(value) => {
-                setCreateServiceId(value === "none" ? "" : value);
-                setCreateStepId("");
-              }}
-              options={[
-                { value: "none", label: t("selectService") },
-                ...definition.services.map((type) => ({ value: type.id, label: copy(type.label, locale) })),
-              ]}
-            />
-            <OptionSelect
-              label={t("step")}
-              value={createStepId || "none"}
-              onValueChange={(value) => setCreateStepId(value === "none" ? "" : value)}
-              options={[
-                { value: "none", label: t("selectStep") },
-                ...(definition.flows.find((flow) => flow.serviceId === createServiceId)?.steps.map((step) => ({
-                  value: step.stepId,
-                  label: copy(definition.steps.find((item) => item.id === step.stepId)?.title ?? { en: step.stepId, ar: step.stepId }, locale),
-                })) ?? []),
-              ]}
-            />
-            <Button
-              disabled={!createServiceId || !createStepId}
-              onClick={() => onEdit(null, { serviceId: createServiceId, stepId: createStepId })}
-            >
-              {t("newQuestion")}
-            </Button>
-          </div>
+          <Button onClick={() => onEdit(null, prefillPlacement)}>
+            {t("newQuestion")}
+          </Button>
         }
         filters={
           <>

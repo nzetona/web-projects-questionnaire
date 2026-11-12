@@ -101,7 +101,13 @@ function StaffFrame({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, setPending] = useState(false);
-  const [query, setQuery] = useState(searchParams.get("q") ?? "");
+  const urlQuery = searchParams.get("q") ?? "";
+  const [prevUrlQuery, setPrevUrlQuery] = useState(urlQuery);
+  const [query, setQuery] = useState(urlQuery);
+  if (prevUrlQuery !== urlQuery) {
+    setPrevUrlQuery(urlQuery);
+    setQuery(urlQuery);
+  }
   const [inboxBaseline, setInboxBaseline] = useState(initialNewInboxCount);
   const [polledInboxCount, setPolledInboxCount] = useState<number | null>(null);
   if (inboxBaseline !== initialNewInboxCount) {

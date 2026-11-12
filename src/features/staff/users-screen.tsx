@@ -22,6 +22,7 @@ export type AccountUser = {
   lastLoginAt: string | null;
   createdAt: string;
   assignedCount: number;
+  fingerprint?: string;
   invitationDelivery: string | null;
   emailChangeDelivery: string | null;
 };
@@ -150,6 +151,7 @@ export function UsersScreen({ actorId, users: initialUsers, events: initialEvent
     }
     const body = await response.json();
     setUsers(body.users);
+    setSelected((prev) => (prev ? (body.users as AccountUser[]).find((u) => u.id === prev.id) ?? null : null));
     setEvents(body.events);
     setError(null);
   }
@@ -210,6 +212,11 @@ export function UsersScreen({ actorId, users: initialUsers, events: initialEvent
             void post(path, { ...body, providerNotAccepted: true, dispatchAbandoned: abandon });
           },
         });
+        return false;
+      }
+      if (code === "conflict" && (dialog === "archive" || body.action === "restore")) {
+        setNotice(t("conflictRefreshNotice"));
+        await reload();
         return false;
       }
       setNotice(code === "conflict" ? t("inviteConflict") : code === "last_admin" ? t("lastAdmin") : code === "reauth" ? t("reauthFailed") : t("saveFailed"));
@@ -352,7 +359,7 @@ export function UsersScreen({ actorId, users: initialUsers, events: initialEvent
                         {user.status === "active" ? <MenuItem onSelect={() => open("deactivate", user)}>{t("deactivateUser")}</MenuItem> : null}
                         {user.status === "deactivated" ? <MenuItem onSelect={() => confirmAction(t("reactivateUser"), user.id, { action: "reactivate" })}>{t("reactivateUser")}</MenuItem> : null}
                         {user.status === "deactivated" ? <MenuItem onSelect={() => open("archive", user)}>{t("archiveUser")}</MenuItem> : null}
-                        {user.status === "archived" ? <MenuItem onSelect={() => confirmAction(t("restoreUser"), user.id, { action: "restore" })}>{t("restoreUser")}</MenuItem> : null}
+                        {user.status === "archived" ? <MenuItem onSelect={() => confirmAction(t("restoreUser"), user.id, { action: "restore", expectedFingerprint: user.fingerprint })}>{t("restoreUser")}</MenuItem> : null}
                         {user.status !== "archived" ? <MenuItem onSelect={() => open("sessions", user)}>{t("signOutEverywhere")}</MenuItem> : null}
                       </DropdownMenuContent>
                     </DropdownMenu>
@@ -385,8 +392,8 @@ export function UsersScreen({ actorId, users: initialUsers, events: initialEvent
           </DialogHeader>
           {dialog === "invite" || dialog === "edit" ? (
             <form id="user-form" onSubmit={dialog === "invite" ? onInvite : onEdit} className="grid gap-3">
-              <label className="grid gap-1.5" htmlFor="user-name"><span className="text-sm font-medium">{t("nameColumn")}{dialog === "invite" ? <span className="text-destructive"> *</span> : null}</span><Input id="user-name" value={name} onChange={(event) => setName(event.target.value)} required /></label>
-              <label className="grid gap-1.5" htmlFor="user-email"><span className="text-sm font-medium">{t("email")}{dialog === "invite" ? <span className="text-destructive"> *</span> : null}</span><Input id="user-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+              <label className="grid gap-1.5" htmlFor="user-name"><span className="text-sm font-medium">{t("nameColumn")}<span className="text-destructive"> *</span></span><Input id="user-name" value={name} onChange={(event) => setName(event.target.value)} required /></label>
+              <label className="grid gap-1.5" htmlFor="user-email"><span className="text-sm font-medium">{t("email")}<span className="text-destructive"> *</span></span><Input id="user-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
               {dialog === "invite" ? (
                 <label className="grid gap-1.5">
                   <span className="text-sm font-medium">{t("role")}<span className="text-destructive"> *</span></span>
@@ -394,7 +401,7 @@ export function UsersScreen({ actorId, users: initialUsers, events: initialEvent
                 </label>
               ) : null}
               {dialog === "edit" && email.trim().toLowerCase() !== selected?.email ? (
-                <label className="grid gap-1.5" htmlFor="user-password"><span className="text-sm font-medium">{t("currentPassword")}</span><Input id="user-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+                <label className="grid gap-1.5" htmlFor="user-password"><span className="text-sm font-medium">{t("currentPassword")}<span className="text-destructive"> *</span></span><Input id="user-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
               ) : null}
             </form>
           ) : null}
@@ -404,7 +411,7 @@ export function UsersScreen({ actorId, users: initialUsers, events: initialEvent
               if (!selected) return;
               void post(`/api/staff/users/${selected.id}`, { action: "sessions", password });
             }}>
-              <label className="grid gap-1.5" htmlFor="user-password"><span className="text-sm font-medium">{t("currentPassword")}</span><Input id="user-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+              <label className="grid gap-1.5" htmlFor="user-password"><span className="text-sm font-medium">{t("currentPassword")}<span className="text-destructive"> *</span></span><Input id="user-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
             </form>
           ) : null}
           {dialog === "role" || dialog === "deactivate" ? (
@@ -419,7 +426,7 @@ export function UsersScreen({ actorId, users: initialUsers, events: initialEvent
               {dialog === "role" ? <OptionSelect label={t("role")} value={nextRole} onValueChange={(value) => setNextRole(value === "admin" ? "admin" : "staff")} options={[{ value: "staff", label: t("roleStaff") }, { value: "admin", label: t("roleAdmin") }]} /> : null}
               {selected?.id === actorId && nextRole !== "admin" ? <p className="text-sm text-muted-foreground">{t("selfDemotion")}</p> : null}
               {assignmentFields(selected?.assignedCount ?? 0)}
-              <label className="grid gap-1.5" htmlFor="user-password"><span className="text-sm font-medium">{t("currentPassword")}</span><Input id="user-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+              <label className="grid gap-1.5" htmlFor="user-password"><span className="text-sm font-medium">{t("currentPassword")}<span className="text-destructive"> *</span></span><Input id="user-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
             </form>
           ) : null}
           {dialog === "archive" ? (
@@ -439,6 +446,7 @@ export function UsersScreen({ actorId, users: initialUsers, events: initialEvent
                   password,
                   assignmentAction: count > 0 ? assignment : "unassign",
                   reassignTo: count > 0 && assignment === "reassign" ? reassignTo : null,
+                  expectedFingerprint: selected.fingerprint,
                 });
               }}
             >
@@ -474,7 +482,10 @@ export function UsersScreen({ actorId, users: initialUsers, events: initialEvent
                 ) : null}
               </div>
               <label className="grid gap-1.5" htmlFor="user-password">
-                <span className="text-sm font-medium">{t("currentPassword")}</span>
+                <span className="text-sm font-medium">
+                  {t("currentPassword")}
+                  <span className="text-destructive"> *</span>
+                </span>
                 <Input
                   id="user-password"
                   type="password"
