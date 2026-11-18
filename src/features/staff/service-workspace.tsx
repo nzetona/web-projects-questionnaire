@@ -3,12 +3,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import {
+  AlertTriangle,
   ArrowLeft,
+  ArrowUpDown,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
   Eye,
+  GripVertical,
   Link2,
   MoreHorizontal,
   Pencil,
@@ -37,8 +40,12 @@ import {
 import type { Condition, Localized, QuestionType } from "@/features/questionnaire/types";
 import {
   addOwnedStep,
+  deactivateQuestionInDraft,
   duplicateService,
+  questionDeactivationImpact,
   questionOwner,
+  questionReactivationImpact,
+  reactivateQuestionInDraft,
   removalImpact,
   removeQuestionFromDraft,
   removeServiceFromDraft,
@@ -53,15 +60,18 @@ import {
 } from "@/features/questionnaire/ownership";
 import {
   cloneService,
+  findDependencyOrderViolation,
+  findVisibilityConditionIssues,
   projectToRuntime,
+  questionDependencies,
   type QuestionnaireV2,
   type QuestionDefinition,
+  type QuestionPlacement,
   type ServiceDefinition,
 } from "@/features/questionnaire/v2";
 import {
   conditionLabel,
   conditionRuleCount,
-  moveQuestion,
   moveStep,
   moveService,
   questionsInOrder,
@@ -1216,6 +1226,9 @@ function ServiceOutline({
   const t = useTranslations("staff");
   const { ask, confirm } = useConfirmDialog();
   const flow = definition.flows.find((item) => item.serviceId === serviceId);
+  const conditionIssues = useMemo(() => {
+    return findVisibilityConditionIssues(definition, locale);
+  }, [definition, locale]);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [stepTitle, setStepTitle] = useState<Localized>({ en: "", ar: "" });
   const [addingStep, setAddingStep] = useState(false);
@@ -1226,6 +1239,83 @@ function ServiceOutline({
   } | null>(null);
 
   const steps = flow?.steps ?? [];
+  const [reorderingState, setReorderingState] = useState<{
+    serviceId: string;
+    stepId: string;
+    questionIds: string[];
+    error?: string;
+  } | null>(null);
+  const activeReorder = reorderingState && reorderingState.serviceId === serviceId ? reorderingState : null;
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [dropSlot, setDropSlot] = useState<number | null>(null);
+
+  function handleDrop(targetSlot: number) {
+    if (draggedIndex === null || !activeReorder) return;
+    if (targetSlot === draggedIndex || targetSlot === draggedIndex + 1) {
+      setDraggedIndex(null);
+      setDropSlot(null);
+      return;
+    }
+    const next = [...activeReorder.questionIds];
+    const [moved] = next.splice(draggedIndex, 1);
+    if (!moved) return;
+    const insertIndex = draggedIndex < targetSlot ? targetSlot - 1 : targetSlot;
+    next.splice(insertIndex, 0, moved);
+    setReorderingState({
+      ...activeReorder,
+      questionIds: next,
+      error: undefined,
+    });
+    setDraggedIndex(null);
+    setDropSlot(null);
+  }
+
+  function applyReordering(stepId: string) {
+    if (!activeReorder || activeReorder.stepId !== stepId || !flow) return;
+
+    const targetStep = flow.steps.find((s) => s.stepId === stepId);
+    if (!targetStep) return;
+
+    const existingPlacementMap = new Map(targetStep.questions.map((p) => [p.questionId, p]));
+    const newQuestions: QuestionPlacement[] = activeReorder.questionIds.map((qid) => {
+      return existingPlacementMap.get(qid) ?? { questionId: qid, visibleWhen: { op: "always" } };
+    });
+
+    const proposedFlowSteps = flow.steps.map((s) => {
+      if (s.stepId === stepId) {
+        return { ...s, questions: newQuestions };
+      }
+      return s;
+    });
+
+    const violation = findDependencyOrderViolation(
+      definition,
+      serviceId,
+      [
+        ...definition.sharedLayout.initial,
+        ...proposedFlowSteps,
+        ...definition.sharedLayout.terminal,
+      ],
+      locale,
+    );
+
+    if (violation) {
+      setReorderingState({
+        ...activeReorder,
+        error: violation.message,
+      });
+      return;
+    }
+
+    const next = structuredClone(definition);
+    const nextFlow = next.flows.find((f) => f.serviceId === serviceId);
+    const nextStep = nextFlow?.steps.find((s) => s.stepId === stepId);
+    if (nextStep) {
+      nextStep.questions = newQuestions;
+    }
+    onChange(next);
+    setReorderingState(null);
+  }
 
   function resolveDuplicateStep(resolution: CopyResolution) {
     if (!stepDupPending) return;
@@ -1241,6 +1331,43 @@ function ServiceOutline({
     }
   }
 
+  function handleDeactivateQuestion(questionId: string) {
+    const impact = questionDeactivationImpact(definition, questionId, locale);
+    if (impact.blocked) {
+      ask({
+        title: t("cannotDeactivateQuestion"),
+        message: impact.reasons.join("\n\n"),
+        confirmLabel: t("ok"),
+      });
+      return;
+    }
+    ask({
+      title: t("deactivateQuestion"),
+      message: t("deactivateQuestionConfirm"),
+      confirmLabel: t("deactivate"),
+      cancelLabel: t("cancel"),
+      destructive: true,
+      onConfirm: () => {
+        const next = deactivateQuestionInDraft(definition, questionId);
+        if (next) onChange(next);
+      },
+    });
+  }
+
+  function handleReactivateQuestion(questionId: string) {
+    const impact = questionReactivationImpact(definition, questionId, locale);
+    if (impact.blocked) {
+      ask({
+        title: t("cannotReactivateQuestion"),
+        message: impact.reasons.join("\n\n"),
+        confirmLabel: t("ok"),
+      });
+      return;
+    }
+    const next = reactivateQuestionInDraft(definition, questionId);
+    if (next) onChange(next);
+  }
+
   return (
     <div className="grid gap-3">
       {steps.length === 0 ? <p className="text-sm text-muted-foreground">{t("emptyServiceSteps")}</p> : null}
@@ -1249,6 +1376,7 @@ function ServiceOutline({
           const step = definition.steps.find((item) => item.id === placement.stepId);
           const open = expanded[placement.stepId] ?? true;
           const questions = questionsInOrder(definition, serviceId, placement.stepId);
+          const isReordering = activeReorder?.stepId === placement.stepId;
           return (
             <li key={placement.stepId} className="rounded-xl border bg-card">
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
@@ -1332,96 +1460,319 @@ function ServiceOutline({
               </div>
               {open ? (
                 <div className="grid gap-2 border-t px-3 py-3">
-                  {questions.length === 0 ? <p className="text-sm text-muted-foreground">{t("emptyStepQuestions")}</p> : null}
-                  {questions.map((question, questionIndex) => {
-                    const places = readPlacements(definition, question.id);
-                    const rules = places.reduce((total, place) => total + conditionRuleCount(place.visibleWhen), 0);
-                    return (
-                      <div key={question.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2">
-                        <div className="grid gap-1">
-                          <p className="font-medium">{copy(question.label, locale) || question.id}</p>
-                          <p className="text-sm text-muted-foreground">
-                            {answerTypeLabel(question.type, t)}
-                            {question.required ? ` · ${t("requiredField")}` : ""}
-                            {rules > 0 ? ` · ${t("conditionalOne").split("·")[0]}` : ""}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <Button size="sm" variant="outline" onClick={() => onEditQuestion(question, { serviceId, stepId: placement.stepId })}>
-                            {t("edit")}
+                  {isReordering ? (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 p-2.5">
+                        <span className="text-sm font-medium">{t("reorderingQuestions")}</span>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setReorderingState(null)}
+                          >
+                            {t("cancel")}
                           </Button>
-                          <MoveButtons
-                            showUp={questionIndex > 0}
-                            showDown={questionIndex < questions.length - 1}
-                            onUp={() => onChange(moveQuestion(definition, serviceId, placement.stepId, question.id, -1))}
-                            onDown={() => onChange(moveQuestion(definition, serviceId, placement.stepId, question.id, 1))}
-                          />
-                          <RowMenu>
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onSelect={() => {
-                                const impact = removalImpact(definition, question.id);
-                                if (impact.blockedReason) {
-                                  const serviceNames = impact.companyBindings
-                                    .map((sid) => {
-                                      const svc = definition.services.find((item) => item.id === sid);
-                                      return svc ? copy(svc.label, locale) : sid;
-                                    })
-                                    .join(", ");
-                                  ask({
-                                    title: t("blockedRemovalTitle"),
-                                    message:
-                                      impact.blockedReason === "company_binding"
-                                        ? t("blockedQuestionCompanyBinding", { services: serviceNames || serviceId })
-                                        : t("blockedQuestionSystem"),
-                                    confirmLabel: t("ok"),
-                                  });
-                                  return;
-                                }
-                                ask({
-                                  title: t("removeFromDraft"),
-                                  message:
-                                    impact.conditions.length || impact.rules.length
-                                      ? t("removeQuestionDependencies", {
-                                          conditions: impact.conditions.map((item) => item.label).join(", ") || "—",
-                                          rules: String(impact.rules.length),
-                                        })
-                                      : t("removeQuestionConfirm"),
-                                  confirmLabel: t("removeFromDraft"),
-                                  cancelLabel: t("cancel"),
-                                  destructive: true,
-                                  onConfirm: () => {
-                                    const next = removeQuestionFromDraft(definition, question.id, {
-                                      clearConditions: true,
-                                      removeRules: true,
-                                      clearCompanyBindings: true,
-                                    });
-                                    if (next) onChange(next);
-                                  },
-                                });
-                              }}
-                            >
-                              {t("removeFromDraft")}
-                            </DropdownMenuItem>
-                          </RowMenu>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => applyReordering(placement.stepId)}
+                          >
+                            {t("applyOrder")}
+                          </Button>
                         </div>
                       </div>
-                    );
-                  })}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => onEditQuestion(null, { serviceId, stepId: placement.stepId })}
-                    >
-                      <Plus className="size-3.5 inline-start" />
-                      {t("createQuestion")}
-                    </Button>
-                    <Button type="button" size="sm" variant="outline" onClick={() => onCopy(placement.stepId)}>
-                      <Copy className="size-3.5 inline-start" />
-                      {t("copyExistingQuestions")}
-                    </Button>
-                  </div>
+                      {activeReorder.error ? (
+                        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-sm text-destructive font-medium">
+                          {activeReorder.error}
+                        </div>
+                      ) : null}
+                      <div
+                        className="grid gap-1.5"
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = "move";
+                        }}
+                        onDragLeave={(e) => {
+                          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                            setDropSlot(null);
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          if (dropSlot !== null) {
+                            handleDrop(dropSlot);
+                          }
+                        }}
+                      >
+                        {activeReorder.questionIds.map((qid, qIndex) => {
+                          const question = definition.questions.find((q) => q.id === qid);
+                          if (!question) return null;
+                          const qPlacement = placement.questions.find((p) => p.questionId === qid);
+                          const deps = questionDependencies(question, qPlacement);
+                          const depTitles = deps.map((id) => {
+                            const depQ = definition.questions.find((q) => q.id === id);
+                            return depQ ? copy(depQ.label, locale) : id;
+                          });
+
+                          const isDraggingThis = draggedIndex === qIndex;
+                          const showLineAbove =
+                            dropSlot === qIndex &&
+                            draggedIndex !== null &&
+                            dropSlot !== draggedIndex &&
+                            dropSlot !== draggedIndex + 1;
+
+                          return (
+                            <div key={question.id} className="grid gap-1.5">
+                              {showLineAbove ? (
+                                <div
+                                  className="relative flex items-center py-1 -my-1 pointer-events-none transition-all"
+                                  aria-hidden="true"
+                                >
+                                  <div className="h-1 w-full rounded-full bg-primary shadow-sm" />
+                                  <div className="absolute -start-1 size-2.5 rounded-full bg-primary" />
+                                  <div className="absolute -end-1 size-2.5 rounded-full bg-primary" />
+                                </div>
+                              ) : null}
+                              <div
+                                draggable
+                                onDragStart={(e) => {
+                                  if ((e.target as HTMLElement).closest("button")) {
+                                    e.preventDefault();
+                                    return;
+                                  }
+                                  e.dataTransfer.setData("text/plain", String(qIndex));
+                                  e.dataTransfer.effectAllowed = "move";
+                                  setDraggedIndex(qIndex);
+                                }}
+                                onDragEnd={() => {
+                                  setDraggedIndex(null);
+                                  setDropSlot(null);
+                                }}
+                                onDragOver={(e) => {
+                                  e.preventDefault();
+                                  e.dataTransfer.dropEffect = "move";
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  const isAfter = e.clientY > rect.top + rect.height / 2;
+                                  const slot = isAfter ? qIndex + 1 : qIndex;
+                                  if (dropSlot !== slot) {
+                                    setDropSlot(slot);
+                                  }
+                                }}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  const isAfter = e.clientY > rect.top + rect.height / 2;
+                                  const slot = isAfter ? qIndex + 1 : qIndex;
+                                  handleDrop(slot);
+                                }}
+                                className={cn(
+                                  "flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 cursor-grab active:cursor-grabbing select-none transition-all",
+                                  isDraggingThis && "opacity-40 border-dashed border-primary/60 scale-[0.99]",
+                                )}
+                              >
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className="p-1 text-muted-foreground hover:text-foreground touch-none"
+                                    aria-label={t("dragHandle")}
+                                    title={t("dragHandle")}
+                                  >
+                                    <GripVertical className="size-4" />
+                                  </span>
+                                  <div className="grid gap-0.5">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <p className="font-medium text-sm">{copy(question.label, locale) || question.id}</p>
+                                      {question.active === false ? (
+                                        <Badge variant="secondary" className="text-xs">{t("statusInactive")}</Badge>
+                                      ) : null}
+                                    </div>
+                                    {depTitles.length > 0 ? (
+                                      <p className="text-xs text-muted-foreground">
+                                        {t("dependsOn", { questions: depTitles.join(", ") })}
+                                      </p>
+                                    ) : null}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1" onMouseDown={(e) => e.stopPropagation()}>
+                                  <MoveButtons
+                                    showUp={qIndex > 0}
+                                    showDown={qIndex < activeReorder.questionIds.length - 1}
+                                    onUp={() => {
+                                      if (qIndex <= 0) return;
+                                      const next = [...activeReorder.questionIds];
+                                      const [moved] = next.splice(qIndex, 1);
+                                      if (!moved) return;
+                                      next.splice(qIndex - 1, 0, moved);
+                                      setReorderingState({
+                                        ...activeReorder,
+                                        questionIds: next,
+                                        error: undefined,
+                                      });
+                                    }}
+                                    onDown={() => {
+                                      if (qIndex >= activeReorder.questionIds.length - 1) return;
+                                      const next = [...activeReorder.questionIds];
+                                      const [moved] = next.splice(qIndex, 1);
+                                      if (!moved) return;
+                                      next.splice(qIndex + 1, 0, moved);
+                                      setReorderingState({
+                                        ...activeReorder,
+                                        questionIds: next,
+                                        error: undefined,
+                                      });
+                                    }}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {dropSlot === activeReorder.questionIds.length &&
+                        draggedIndex !== null &&
+                        dropSlot !== draggedIndex &&
+                        dropSlot !== draggedIndex + 1 ? (
+                          <div
+                            className="relative flex items-center py-1 -my-1 pointer-events-none transition-all"
+                            aria-hidden="true"
+                          >
+                            <div className="h-1 w-full rounded-full bg-primary shadow-sm" />
+                            <div className="absolute -start-1 size-2.5 rounded-full bg-primary" />
+                            <div className="absolute -end-1 size-2.5 rounded-full bg-primary" />
+                          </div>
+                        ) : null}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {questions.length === 0 ? <p className="text-sm text-muted-foreground">{t("emptyStepQuestions")}</p> : null}
+                      {questions.map((question) => {
+                        const places = readPlacements(definition, question.id);
+                        const rules = places.reduce((total, place) => total + conditionRuleCount(place.visibleWhen), 0);
+                        const placeIssue = conditionIssues.find((i) => i.questionId === question.id && i.stepId === placement.stepId);
+                        return (
+                          <div key={question.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2">
+                            <div className="grid gap-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="font-medium">{copy(question.label, locale) || question.id}</p>
+                                {placeIssue ? (
+                                  <span
+                                    className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+                                    title={placeIssue.message}
+                                  >
+                                    <AlertTriangle className="size-3" />
+                                    <span>{placeIssue.kind === "multi_parent" ? t("warningMultiParent") : t("warningCrossStep")}</span>
+                                  </span>
+                                ) : null}
+                                {question.active === false ? (
+                                  <Badge variant="secondary">{t("statusInactive")}</Badge>
+                                ) : null}
+                              </div>
+                              <p className="text-sm text-muted-foreground">
+                                {answerTypeLabel(question.type, t)}
+                                {question.required ? ` · ${t("requiredField")}` : ""}
+                                {rules > 0 ? ` · ${t("conditionalOne").split("·")[0]}` : ""}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <Button size="sm" variant="outline" onClick={() => onEditQuestion(question, { serviceId, stepId: placement.stepId })}>
+                                {t("edit")}
+                              </Button>
+                              <RowMenu>
+                                {question.active === false ? (
+                                  <DropdownMenuItem onSelect={() => handleReactivateQuestion(question.id)}>
+                                    {t("reactivateQuestion")}
+                                  </DropdownMenuItem>
+                                ) : (
+                                  <DropdownMenuItem onSelect={() => handleDeactivateQuestion(question.id)}>
+                                    {t("deactivateQuestion")}
+                                  </DropdownMenuItem>
+                                )}
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onSelect={() => {
+                                    const impact = removalImpact(definition, question.id);
+                                    if (impact.blockedReason) {
+                                      const serviceNames = impact.companyBindings
+                                        .map((sid) => {
+                                          const svc = definition.services.find((item) => item.id === sid);
+                                          return svc ? copy(svc.label, locale) : sid;
+                                        })
+                                        .join(", ");
+                                      ask({
+                                        title: t("blockedRemovalTitle"),
+                                        message:
+                                          impact.blockedReason === "company_binding"
+                                            ? t("blockedQuestionCompanyBinding", { services: serviceNames || serviceId })
+                                            : t("blockedQuestionSystem"),
+                                        confirmLabel: t("ok"),
+                                      });
+                                      return;
+                                    }
+                                    ask({
+                                      title: t("removeFromDraft"),
+                                      message:
+                                        impact.conditions.length || impact.rules.length
+                                          ? t("removeQuestionDependencies", {
+                                              conditions: impact.conditions.map((item) => item.label).join(", ") || "—",
+                                              rules: String(impact.rules.length),
+                                            })
+                                          : t("removeQuestionConfirm"),
+                                      confirmLabel: t("removeFromDraft"),
+                                      cancelLabel: t("cancel"),
+                                      destructive: true,
+                                      onConfirm: () => {
+                                        const next = removeQuestionFromDraft(definition, question.id, {
+                                          clearConditions: true,
+                                          removeRules: true,
+                                          clearCompanyBindings: true,
+                                        });
+                                        if (next) onChange(next);
+                                      },
+                                    });
+                                  }}
+                                >
+                                  {t("removeFromDraft")}
+                                </DropdownMenuItem>
+                              </RowMenu>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => onEditQuestion(null, { serviceId, stepId: placement.stepId })}
+                        >
+                          <Plus className="size-3.5 inline-start" />
+                          {t("createQuestion")}
+                        </Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => onCopy(placement.stepId)}>
+                          <Copy className="size-3.5 inline-start" />
+                          {t("copyExistingQuestions")}
+                        </Button>
+                        {questions.length >= 2 ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setReorderingState({
+                                serviceId,
+                                stepId: placement.stepId,
+                                questionIds: questions.map((q) => q.id),
+                                error: undefined,
+                              });
+                            }}
+                          >
+                            <ArrowUpDown className="size-3.5 inline-start" />
+                            {t("reorderQuestions")}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : null}
             </li>

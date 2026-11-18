@@ -1140,6 +1140,214 @@ export function removeQuestionFromDraft(
   return next;
 }
 
+export type QuestionDeactivationImpact = {
+  blocked: boolean;
+  systemField: boolean;
+  companyBindings: string[];
+  conditions: { questionId: string; label: Localized }[];
+  noticeConditions: { questionId: string; label: Localized }[];
+  rules: EstimateRule[];
+  reasons: string[];
+};
+
+export function questionDeactivationImpact(
+  definition: QuestionnaireV2,
+  questionId: string,
+  locale: "en" | "ar" = "en",
+): QuestionDeactivationImpact {
+  const systemIds = new Set([
+    definition.systemBindings.serviceQuestionId,
+    definition.systemBindings.contactNameQuestionId,
+    definition.systemBindings.contactEmailQuestionId,
+  ]);
+  const systemField = systemIds.has(questionId);
+
+  const companyBindings = Object.entries(definition.systemBindings.companyNameQuestionId)
+    .filter(([serviceId, id]) => id === questionId && definition.services.some((s) => s.id === serviceId && s.active))
+    .map(([serviceId]) => serviceId);
+
+  const conditions: { questionId: string; label: Localized }[] = [];
+  const noticeConditions: { questionId: string; label: Localized }[] = [];
+  const seenCombined = new Set<string>();
+  const targetField = new Set([questionId]);
+
+  for (const step of [
+    ...definition.sharedLayout.initial,
+    ...definition.sharedLayout.terminal,
+    ...definition.flows.flatMap((flow) => flow.steps),
+  ]) {
+    for (const item of step.questions) {
+      if (item.questionId === questionId) continue;
+      const q = definition.questions.find((cand) => cand.id === item.questionId);
+      if (q && q.active !== false && conditionMentionsAnyField(item.visibleWhen, targetField)) {
+        if (!seenCombined.has(item.questionId)) {
+          seenCombined.add(item.questionId);
+          conditions.push({ questionId: item.questionId, label: q.label });
+        }
+      }
+    }
+  }
+
+  for (const q of definition.questions) {
+    if (q.id === questionId || q.active === false || !q.notice) continue;
+    if (conditionMentionsAnyField(q.notice.when, targetField)) {
+      noticeConditions.push({ questionId: q.id, label: q.label });
+      if (!seenCombined.has(q.id)) {
+        seenCombined.add(q.id);
+        conditions.push({ questionId: q.id, label: q.label });
+      }
+    }
+  }
+
+  const rules = estimateRulesOf(definition).filter((r) => r.questionId === questionId);
+
+  const reasons: string[] = [];
+  if (systemField) {
+    reasons.push(
+      locale === "ar"
+        ? "هذا سؤال نظامي محمي ولا يمكن تعطيله."
+        : "This is a protected system question and cannot be deactivated.",
+    );
+  }
+
+  if (companyBindings.length > 0) {
+    const serviceNames = companyBindings
+      .map((sid) => {
+        const s = definition.services.find((svc) => svc.id === sid);
+        return s ? (s.label[locale] || s.label.en) : sid;
+      })
+      .join(", ");
+    reasons.push(
+      locale === "ar"
+        ? `مرتبط كسؤال لاسم الشركة للخدمات التالية: ${serviceNames}. يرجى تغيير هذا الضبط أولاً.`
+        : `Bound as the company name question for service(s): ${serviceNames}. Reassign this service setting first.`,
+    );
+  }
+
+  if (conditions.length > 0) {
+    const names = conditions.map((c) => (c.label[locale] || c.label.en) || c.questionId).join(", ");
+    reasons.push(
+      locale === "ar"
+        ? `مستخدم في شرط ظهور الأسئلة التالية: ${names}. يجب إزالة هذا الشرط أولاً.`
+        : `Referenced by the visibility condition of: ${names}. Update or remove these conditions first.`,
+    );
+  }
+
+  if (noticeConditions.length > 0) {
+    const names = noticeConditions.map((c) => (c.label[locale] || c.label.en) || c.questionId).join(", ");
+    reasons.push(
+      locale === "ar"
+        ? `مستخدم في الإشعار الشرطي للأسئلة التالية: ${names}. يجب تعديل هذه الإشعارات أولاً.`
+        : `Referenced by the conditional notice of: ${names}. Update or remove these notices first.`,
+    );
+  }
+
+  if (rules.length > 0) {
+    reasons.push(
+      locale === "ar"
+        ? `مستخدم في ${rules.length} من قواعد التقدير. يجب حذف أو تعديل هذه القواعد أولاً.`
+        : `Referenced by ${rules.length} estimate rule(s). Remove or update these rules first.`,
+    );
+  }
+
+  const blocked =
+    systemField ||
+    companyBindings.length > 0 ||
+    conditions.length > 0 ||
+    noticeConditions.length > 0 ||
+    rules.length > 0;
+
+  return {
+    blocked,
+    systemField,
+    companyBindings,
+    conditions,
+    noticeConditions,
+    rules,
+    reasons,
+  };
+}
+
+export function deactivateQuestionInDraft(
+  definition: QuestionnaireV2,
+  questionId: string,
+): QuestionnaireV2 | null {
+  const impact = questionDeactivationImpact(definition, questionId);
+  if (impact.blocked) return null;
+
+  const next = structuredClone(definition);
+  const q = next.questions.find((item) => item.id === questionId);
+  if (!q) return null;
+  q.active = false;
+  return next;
+}
+
+export function questionReactivationImpact(
+  definition: QuestionnaireV2,
+  questionId: string,
+  locale: "en" | "ar" = "en",
+): { blocked: boolean; reasons: string[] } {
+  const target = definition.questions.find((q) => q.id === questionId);
+  if (!target) return { blocked: true, reasons: ["Question not found"] };
+
+  const reasons: string[] = [];
+  const questionsMap = new Map(definition.questions.map((q) => [q.id, q]));
+  const inactivePrereqs = new Set<string>();
+
+  for (const step of [
+    ...definition.sharedLayout.initial,
+    ...definition.sharedLayout.terminal,
+    ...definition.flows.flatMap((flow) => flow.steps),
+  ]) {
+    const p = step.questions.find((item) => item.questionId === questionId);
+    if (!p) continue;
+    for (const field of conditionFields(p.visibleWhen)) {
+      const prereq = questionsMap.get(field);
+      if (prereq && prereq.active === false) {
+        inactivePrereqs.add((prereq.label[locale] || prereq.label.en) || field);
+      }
+    }
+  }
+
+  if (target.notice) {
+    for (const field of conditionFields(target.notice.when)) {
+      if (field === questionId) continue;
+      const prereq = questionsMap.get(field);
+      if (prereq && prereq.active === false) {
+        inactivePrereqs.add((prereq.label[locale] || prereq.label.en) || field);
+      }
+    }
+  }
+
+  if (inactivePrereqs.size > 0) {
+    const names = [...inactivePrereqs].join(", ");
+    reasons.push(
+      locale === "ar"
+        ? `لا يمكن إعادة تفعيل السؤال لأنه يعتمد على سؤال معطل: ${names}. يرجى تفعيل السؤال المسبق أولاً.`
+        : `Cannot reactivate because it depends on inactive question: ${names}. Reactivate the prerequisite question first.`,
+    );
+  }
+
+  return {
+    blocked: reasons.length > 0,
+    reasons,
+  };
+}
+
+export function reactivateQuestionInDraft(
+  definition: QuestionnaireV2,
+  questionId: string,
+): QuestionnaireV2 | null {
+  const impact = questionReactivationImpact(definition, questionId);
+  if (impact.blocked) return null;
+
+  const next = structuredClone(definition);
+  const q = next.questions.find((item) => item.id === questionId);
+  if (!q) return null;
+  q.active = true;
+  return next;
+}
+
 export type StepRemovalImpact = {
   found: boolean;
   questionIds: string[];

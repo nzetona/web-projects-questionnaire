@@ -53,6 +53,8 @@ export type Question = {
   maxNormal?: number;
   notice?: Notice;
   requiresEstimateReview?: boolean;
+  eligibleForEstimateRules?: boolean;
+  active?: boolean;
 };
 
 export type Step = {

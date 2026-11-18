@@ -117,4 +117,88 @@ describe("question placement and creation workflow", () => {
       expect(step.questions.some((q) => q.questionId === question.id)).toBe(false);
     }
   });
+
+  it("preserves question position in the middle of a step when editing wording, options, conditions, or settings", () => {
+    // Pick a question in the middle of the step (index 2 out of 6)
+    const middleIndex = 2;
+    const initialQuestionIds = businessStep.questions.map((q) => q.questionId);
+    const middleQuestionId = initialQuestionIds[middleIndex]!;
+    const originalQuestion = definition.questions.find((q) => q.id === middleQuestionId)!;
+
+    const updatedQuestion = {
+      ...structuredClone(originalQuestion),
+      label: { en: "Updated Middle Question", ar: "سؤال أوسط محدث" },
+      required: !originalQuestion.required,
+      options: [
+        { label: { en: "Option 1", ar: "خيار 1" }, value: "opt_1" },
+        { label: { en: "Option 2", ar: "خيار 2" }, value: "opt_2" },
+      ],
+    };
+
+    const updatedCondition = {
+      op: "eq" as const,
+      field: initialQuestionIds[0]!,
+      value: "some_value",
+    };
+
+    const nextDefinition = writePlacements(definition, updatedQuestion, [
+      {
+        scope: businessService.id,
+        stepId: businessStep.stepId,
+        visibleWhen: updatedCondition,
+      },
+    ]);
+
+    const updatedFlow = nextDefinition.flows.find((f) => f.serviceId === businessService.id)!;
+    const updatedStep = updatedFlow.steps.find((s) => s.stepId === businessStep.stepId)!;
+    const resultingQuestionIds = updatedStep.questions.map((q) => q.questionId);
+
+    // Order must be strictly preserved: middle question stays at index 2, not moved to the end
+    expect(resultingQuestionIds).toEqual(initialQuestionIds);
+    expect(resultingQuestionIds[middleIndex]).toBe(middleQuestionId);
+    expect(resultingQuestionIds[resultingQuestionIds.length - 1]).not.toBe(middleQuestionId);
+
+    // Placement condition must be updated in place
+    expect(updatedStep.questions[middleIndex]?.visibleWhen).toEqual(updatedCondition);
+
+    // Question content must be updated in definition questions
+    const saved = nextDefinition.questions.find((q) => q.id === middleQuestionId)!;
+    expect(saved.label.en).toBe("Updated Middle Question");
+    expect(saved.label.ar).toBe("سؤال أوسط محدث");
+    expect(saved.required).toBe(!originalQuestion.required);
+    expect(saved.options).toEqual([
+      { label: { en: "Option 1", ar: "خيار 1" }, value: "opt_1" },
+      { label: { en: "Option 2", ar: "خيار 2" }, value: "opt_2" },
+    ]);
+  });
+
+  it("appends to target step when explicit placement change moves question to another step", () => {
+    const middleIndex = 2;
+    const initialBusinessIds = businessStep.questions.map((q) => q.questionId);
+    const middleQuestionId = initialBusinessIds[middleIndex]!;
+    const originalQuestion = definition.questions.find((q) => q.id === middleQuestionId)!;
+
+    const initialOtherCount = otherStep.questions.length;
+
+    const nextDefinition = writePlacements(definition, originalQuestion, [
+      {
+        scope: otherService.id,
+        stepId: otherStep.stepId,
+        visibleWhen: { op: "always" },
+      },
+    ]);
+
+    const updatedBusinessFlow = nextDefinition.flows.find((f) => f.serviceId === businessService.id)!;
+    const updatedBusinessStep = updatedBusinessFlow.steps.find((s) => s.stepId === businessStep.stepId)!;
+    const updatedOtherFlow = nextDefinition.flows.find((f) => f.serviceId === otherService.id)!;
+    const updatedOtherStep = updatedOtherFlow.steps.find((s) => s.stepId === otherStep.stepId)!;
+
+    // Removed from old step
+    expect(updatedBusinessStep.questions.some((q) => q.questionId === middleQuestionId)).toBe(false);
+    expect(updatedBusinessStep.questions).toHaveLength(initialBusinessIds.length - 1);
+
+    // Appended to new step
+    expect(updatedOtherStep.questions).toHaveLength(initialOtherCount + 1);
+    expect(updatedOtherStep.questions[initialOtherCount]?.questionId).toBe(middleQuestionId);
+  });
 });

@@ -5,10 +5,19 @@ import {
   createQuestionId,
   createStepId,
   createTypeId,
+  earlierQuestionsInStep,
+  findVisibilityConditionIssues,
   type QuestionnaireV2,
   type QuestionDefinition,
   type StepPlacement,
+  type VisibilityConditionIssue,
 } from "../questionnaire/v2.ts";
+
+export {
+  earlierQuestionsInStep,
+  findVisibilityConditionIssues,
+  type VisibilityConditionIssue,
+};
 
 export type PlacementDraft = {
   scope: string;
@@ -43,6 +52,48 @@ function withoutQuestion(steps: StepPlacement[], questionId: string): StepPlacem
   }));
 }
 
+function updateStepPlacement(
+  steps: StepPlacement[],
+  scope: string,
+  targetPlacements: PlacementDraft[],
+  questionId: string,
+): StepPlacement[] {
+  return steps.map((step) => {
+    const targetPlacement = targetPlacements.find(
+      (placement) => placement.scope === scope && placement.stepId === step.stepId,
+    );
+
+    if (targetPlacement) {
+      const existingIndex = step.questions.findIndex((item) => item.questionId === questionId);
+      if (existingIndex !== -1) {
+        return {
+          ...step,
+          questions: step.questions
+            .map((item, idx) =>
+              idx === existingIndex
+                ? { questionId, visibleWhen: structuredClone(targetPlacement.visibleWhen) }
+                : item,
+            )
+            .filter((item, idx) => item.questionId !== questionId || idx === existingIndex),
+        };
+      }
+      return {
+        ...step,
+        questions: [...step.questions, { questionId, visibleWhen: structuredClone(targetPlacement.visibleWhen) }],
+      };
+    }
+
+    if (step.questions.some((item) => item.questionId === questionId)) {
+      return {
+        ...step,
+        questions: step.questions.filter((item) => item.questionId !== questionId),
+      };
+    }
+
+    return step;
+  });
+}
+
 export function writePlacements(
   definition: QuestionnaireV2,
   question: QuestionDefinition,
@@ -58,21 +109,13 @@ export function writePlacements(
   if (index === -1) next.questions.push(question);
   else next.questions[index] = question;
 
-  next.sharedLayout.initial = withoutQuestion(next.sharedLayout.initial, question.id);
-  next.sharedLayout.terminal = withoutQuestion(next.sharedLayout.terminal, question.id);
-  next.flows = next.flows.map((flow) => ({ ...flow, steps: withoutQuestion(flow.steps, question.id) }));
+  next.sharedLayout.initial = updateStepPlacement(next.sharedLayout.initial, "initial", limited, question.id);
+  next.sharedLayout.terminal = updateStepPlacement(next.sharedLayout.terminal, "terminal", limited, question.id);
+  next.flows = next.flows.map((flow) => ({
+    ...flow,
+    steps: updateStepPlacement(flow.steps, flow.serviceId, limited, question.id),
+  }));
 
-  for (const placement of limited) {
-    const steps =
-      placement.scope === "initial"
-        ? next.sharedLayout.initial
-        : placement.scope === "terminal"
-          ? next.sharedLayout.terminal
-          : next.flows.find((flow) => flow.serviceId === placement.scope)?.steps;
-    const step = steps?.find((item) => item.stepId === placement.stepId);
-    if (!step || step.questions.some((item) => item.questionId === question.id)) continue;
-    step.questions.push({ questionId: question.id, visibleWhen: placement.visibleWhen });
-  }
   return next;
 }
 
@@ -220,6 +263,8 @@ export function blankQuestion(): QuestionDefinition {
     type: "short_text",
     required: false,
     label: { en: "", ar: "" },
+    eligibleForEstimateRules: false,
+    active: true,
   };
 }
 

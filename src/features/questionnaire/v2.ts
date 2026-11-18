@@ -3,8 +3,8 @@ import { structuralRuleIssues, type EstimateRule } from "../estimates/suggest.ts
 import { PublishError, validateDefinition } from "./publish.ts";
 import { isValidServiceSlug, slugifyServiceName } from "./slugs.ts";
 
-export { estimateRulesOf } from "./rules.ts";
-import { estimateRulesOf } from "./rules.ts";
+export { estimateRulesOf, isQuestionActive, isQuestionEligibleForRules, rulesReferencingQuestion } from "./rules.ts";
+import { estimateRulesOf, isQuestionEligibleForRules, rulesReferencingQuestion } from "./rules.ts";
 import type { Condition, Definition, Localized, Question, QuestionType, StepFlow } from "./types.ts";
 
 const newId = customAlphabet("23456789abcdefghjkmnpqrstuvwxyz", 12);
@@ -254,6 +254,14 @@ function readQuestion(value: unknown): QuestionDefinition | null {
     if (typeof value.requiresEstimateReview !== "boolean") return null;
     if (value.requiresEstimateReview) question.requiresEstimateReview = true;
   }
+  if (value.eligibleForEstimateRules !== undefined) {
+    if (typeof value.eligibleForEstimateRules !== "boolean") return null;
+    question.eligibleForEstimateRules = value.eligibleForEstimateRules;
+  }
+  if (value.active !== undefined) {
+    if (typeof value.active !== "boolean") return null;
+    question.active = value.active;
+  }
   return question;
 }
 
@@ -279,6 +287,149 @@ function conceptName(definition: QuestionnaireV2) {
   return definition.serviceLabel?.en.trim() || defaultServiceLabel.en;
 }
 
+export type VisibilityConditionIssue = {
+  questionId: string;
+  stepId: string;
+  scope: string;
+  kind: "multi_parent" | "cross_step" | "forward_reference" | "self_reference" | "unknown_parent";
+  parentIds: string[];
+  message: string;
+};
+
+export function earlierQuestionsInStep(
+  definition: QuestionnaireV2,
+  scope: string,
+  stepId: string,
+  questionId: string,
+): QuestionDefinition[] {
+  const steps =
+    scope === "initial"
+      ? definition.sharedLayout.initial
+      : scope === "terminal"
+        ? definition.sharedLayout.terminal
+        : (definition.flows.find((flow) => flow.serviceId === scope)?.steps ?? []);
+  const step = steps.find((item) => item.stepId === stepId);
+  if (!step) return [];
+  const questionMap = new Map(definition.questions.map((q) => [q.id, q]));
+  const results: QuestionDefinition[] = [];
+  for (const item of step.questions) {
+    if (item.questionId === questionId) break;
+    const q = questionMap.get(item.questionId);
+    if (q) results.push(q);
+  }
+  return results;
+}
+
+export function findVisibilityConditionIssues(
+  definition: QuestionnaireV2,
+  locale: "en" | "ar" = "en",
+): VisibilityConditionIssue[] {
+  const issues: VisibilityConditionIssue[] = [];
+  const questionMap = new Map(definition.questions.map((q) => [q.id, q]));
+
+  const inspectStep = (step: StepPlacement, scope: string) => {
+    const seenEarlierInStep = new Set<string>();
+    const allStepQuestionIds = new Set(step.questions.map((p) => p.questionId));
+
+    for (const item of step.questions) {
+      if (item.visibleWhen && item.visibleWhen.op !== "always") {
+        const fields = conditionFields(item.visibleWhen);
+        const uniqueFields = [...new Set(fields)];
+        const q = questionMap.get(item.questionId);
+        const qLabel = q ? (q.label[locale] || q.label.en) || q.id : item.questionId;
+
+        if (uniqueFields.length === 0) {
+          issues.push({
+            questionId: item.questionId,
+            stepId: step.stepId,
+            scope,
+            kind: "unknown_parent",
+            parentIds: [],
+            message:
+              locale === "ar"
+                ? `شرط ظهور «${qLabel}» غير مكتمل أو لا يحدد سؤالاً أساسياً.`
+                : `Visibility condition for “${qLabel}” is incomplete or does not specify a parent question.`,
+          });
+        } else if (uniqueFields.length > 1) {
+          const parentLabels = uniqueFields
+            .map((id) => {
+              const p = questionMap.get(id);
+              return p ? (p.label[locale] || p.label.en) || id : id;
+            })
+            .map((l) => `“${l}”`)
+            .join(", ");
+          issues.push({
+            questionId: item.questionId,
+            stepId: step.stepId,
+            scope,
+            kind: "multi_parent",
+            parentIds: uniqueFields,
+            message:
+              locale === "ar"
+                ? `يشير شرط ظهور «${qLabel}» إلى عدة أسئلة (${parentLabels}). يمكن لكل سؤال مشروط أن يشير إلى سؤال رئيسي واحد فقط في نفس الخطوة.`
+                : `Visibility condition for “${qLabel}” references multiple parent questions (${parentLabels}). Each conditional question may reference only one direct parent in the same step.`,
+          });
+        } else {
+          const parentId = uniqueFields[0]!;
+          const parentQ = questionMap.get(parentId);
+          const parentLabel = parentQ ? (parentQ.label[locale] || parentQ.label.en) || parentId : parentId;
+
+          if (parentId === item.questionId) {
+            issues.push({
+              questionId: item.questionId,
+              stepId: step.stepId,
+              scope,
+              kind: "self_reference",
+              parentIds: [parentId],
+              message:
+                locale === "ar"
+                  ? `لا يمكن أن يشير شرط ظهور «${qLabel}» إلى السؤال نفسه.`
+                  : `Visibility condition for “${qLabel}” cannot reference the question itself.`,
+            });
+          } else if (seenEarlierInStep.has(parentId)) {
+            // Valid single direct parent earlier in the same step.
+          } else if (allStepQuestionIds.has(parentId)) {
+            // In the same step, but appears after this question (forward reference / dependency cycle)
+            issues.push({
+              questionId: item.questionId,
+              stepId: step.stepId,
+              scope,
+              kind: "forward_reference",
+              parentIds: [parentId],
+              message:
+                locale === "ar"
+                  ? `يشير شرط ظهور «${qLabel}» إلى «${parentLabel}»، وهو لا يظهر قبله في نفس الخطوة.`
+                  : `Visibility condition for “${qLabel}” references “${parentLabel}”, which does not appear earlier in the same step.`,
+            });
+          } else {
+            // In another step, service, or unknown
+            issues.push({
+              questionId: item.questionId,
+              stepId: step.stepId,
+              scope,
+              kind: parentQ ? "cross_step" : "unknown_parent",
+              parentIds: [parentId],
+              message:
+                locale === "ar"
+                  ? `يشير شرط ظهور «${qLabel}» إلى «${parentLabel}» في خطوة أخرى. يجب أن تشير شروط الظهور فقط إلى سؤال سابق في نفس الخطوة.`
+                  : `Visibility condition for “${qLabel}” references “${parentLabel}” in another step. Visibility conditions can only reference an earlier question in the same step.`,
+            });
+          }
+        }
+      }
+      seenEarlierInStep.add(item.questionId);
+    }
+  };
+
+  for (const step of definition.sharedLayout.initial) inspectStep(step, "initial");
+  for (const flow of definition.flows) {
+    for (const step of flow.steps) inspectStep(step, flow.serviceId);
+  }
+  for (const step of definition.sharedLayout.terminal) inspectStep(step, "terminal");
+
+  return issues;
+}
+
 export function publishReadiness(definition: QuestionnaireV2) {
   const issues: string[] = [];
   const name = conceptName(definition);
@@ -291,10 +442,19 @@ export function publishReadiness(definition: QuestionnaireV2) {
       issues.push(`Active ${name} "${type.label.en}" needs its own steps and questions.`);
     }
   }
+  const conditionIssues = findVisibilityConditionIssues(definition, "en");
+  for (const issue of conditionIssues) {
+    const isShared = issue.scope === "initial" || issue.scope === "terminal";
+    const isActiveService = active.some((type) => type.id === issue.scope);
+    if (isShared || isActiveService) {
+      issues.push(issue.message);
+    }
+  }
   return issues;
 }
 
-function conditionFields(condition: Condition): string[] {
+export function conditionFields(condition?: Condition): string[] {
+  if (!condition) return [];
   switch (condition.op) {
     case "always":
       return [];
@@ -302,11 +462,110 @@ function conditionFields(condition: Condition): string[] {
     case "in":
     case "has":
     case "any":
-      return [condition.field];
+      return condition.field ? [condition.field] : [];
     case "and":
     case "or":
-      return condition.rules.flatMap(conditionFields);
+      return Array.isArray(condition.rules) ? condition.rules.flatMap(conditionFields) : [];
+    default:
+      return [];
   }
+}
+
+export function questionDependencies(
+  question: QuestionDefinition,
+  placement?: QuestionPlacement,
+): string[] {
+  const refs = new Set<string>();
+  if (placement) {
+    for (const f of conditionFields(placement.visibleWhen)) {
+      refs.add(f);
+    }
+  }
+  if (question.notice) {
+    for (const f of conditionFields(question.notice.when)) {
+      if (f !== question.id) refs.add(f);
+    }
+  }
+  return [...refs];
+}
+
+export type DependencyOrderViolation = {
+  dependentQuestionId: string;
+  prerequisiteQuestionId: string;
+  dependentLabel: Localized;
+  prerequisiteLabel: Localized;
+  message: string;
+};
+
+export function findDependencyOrderViolation(
+  definition: QuestionnaireV2,
+  serviceId: string,
+  proposedSteps?: StepPlacement[],
+  locale: "en" | "ar" = "en",
+): DependencyOrderViolation | null {
+  const flow = definition.flows.find((f) => f.serviceId === serviceId);
+  const steps = proposedSteps ?? [
+    ...definition.sharedLayout.initial,
+    ...(flow?.steps ?? []),
+    ...definition.sharedLayout.terminal,
+  ];
+
+  const questionsMap = new Map(definition.questions.map((q) => [q.id, q]));
+  const seenEarlier = new Set<string>();
+
+  for (const step of steps) {
+    for (const item of step.questions) {
+      const q = questionsMap.get(item.questionId);
+      if (!q) {
+        seenEarlier.add(item.questionId);
+        continue;
+      }
+
+      for (const field of conditionFields(item.visibleWhen)) {
+        if (!seenEarlier.has(field)) {
+          const prereq = questionsMap.get(field);
+          const depTitle = (q.label[locale] || q.label.en) || q.id;
+          const prereqTitle = prereq ? (prereq.label[locale] || prereq.label.en) || prereq.id : field;
+          const message =
+            locale === "ar"
+              ? `يجب أن يظهر «${depTitle}» بعد «${prereqTitle}»`
+              : `“${depTitle}” must appear after “${prereqTitle}”`;
+          return {
+            dependentQuestionId: q.id,
+            prerequisiteQuestionId: field,
+            dependentLabel: q.label,
+            prerequisiteLabel: prereq?.label ?? { en: field, ar: field },
+            message,
+          };
+        }
+      }
+
+      if (q.notice) {
+        for (const field of conditionFields(q.notice.when)) {
+          if (field !== q.id && !seenEarlier.has(field)) {
+            const prereq = questionsMap.get(field);
+            const depTitle = (q.label[locale] || q.label.en) || q.id;
+            const prereqTitle = prereq ? (prereq.label[locale] || prereq.label.en) || prereq.id : field;
+            const message =
+              locale === "ar"
+                ? `يجب أن يظهر «${depTitle}» بعد «${prereqTitle}»`
+                : `“${depTitle}” must appear after “${prereqTitle}”`;
+            return {
+              dependentQuestionId: q.id,
+              prerequisiteQuestionId: field,
+              dependentLabel: q.label,
+              prerequisiteLabel: prereq?.label ?? { en: field, ar: field },
+              message,
+            };
+          }
+        }
+      }
+
+      seenEarlier.add(item.questionId);
+    }
+  }
+
+  return null;
 }
 
 export function resolvedPlacements(definition: QuestionnaireV2, serviceId: string): QuestionPlacement[] {
@@ -526,7 +785,46 @@ export function validateQuestionnaireV2(input: unknown): string[] {
   for (const type of definition.services.filter((item) => item.active)) {
     const companyId = bindings.companyNameQuestionId[type.id];
     const placed = resolvedPlacements(definition, type.id).some((question) => question.questionId === companyId);
-    if (!companyId || !placed) issues.push(`Active ${name} "${type.label.en}" needs a company name question`);
+    const companyQuestion = questions.get(companyId);
+    if (!companyId || !placed || companyQuestion?.active === false) {
+      issues.push(`Active ${name} "${type.label.en}" needs a company name question`);
+    }
+  }
+  for (const question of definition.questions) {
+    if (question.active === false) {
+      if (
+        question.id === bindings.serviceQuestionId ||
+        question.id === bindings.contactNameQuestionId ||
+        question.id === bindings.contactEmailQuestionId
+      ) {
+        issues.push(`Protected system question "${question.id}" cannot be inactive`);
+      }
+      const referencingRules = rulesReferencingQuestion(definition, question.id);
+      if (referencingRules.length > 0) {
+        issues.push(`Inactive question "${question.id}" cannot be referenced by estimate rules`);
+      }
+      for (const step of [...definition.sharedLayout.initial, ...definition.sharedLayout.terminal, ...definition.flows.flatMap((f) => f.steps)]) {
+        for (const item of step.questions) {
+          if (item.questionId === question.id) continue;
+          const targetQ = questions.get(item.questionId);
+          if (targetQ && targetQ.active !== false && conditionFields(item.visibleWhen).includes(question.id)) {
+            issues.push(`Active question "${item.questionId}" depends on inactive question "${question.id}"`);
+          }
+        }
+      }
+      for (const otherQ of definition.questions) {
+        if (otherQ.id === question.id || otherQ.active === false || !otherQ.notice) continue;
+        if (conditionFields(otherQ.notice.when).includes(question.id)) {
+          issues.push(`Active question "${otherQ.id}" notice depends on inactive question "${question.id}"`);
+        }
+      }
+    }
+    if (question.eligibleForEstimateRules === false) {
+      const referencing = rulesReferencingQuestion(definition, question.id);
+      if (referencing.length > 0) {
+        issues.push(`Question "${question.id}" cannot disable estimate rules eligibility while referenced by ${referencing.length} rule(s).`);
+      }
+    }
   }
   issues.push(
     ...structuralRuleIssues(definition.estimateRules, {
@@ -541,6 +839,11 @@ export function validateQuestionnaireV2(input: unknown): string[] {
         return { type: question.type, options };
       },
       placed: (serviceId, questionId) => resolvedPlacements(definition, serviceId).some((item) => item.questionId === questionId),
+      isEligible: (id) => {
+        const question = questions.get(id);
+        if (!question) return false;
+        return isQuestionEligibleForRules(question, definition);
+      },
     }),
   );
   return issues;
@@ -563,6 +866,7 @@ export function projectToRuntime(definition: QuestionnaireV2, options?: { includ
     for (const item of placement.questions) {
       const content = definition.questions.find((question) => question.id === item.questionId);
       if (!content) continue;
+      if (!options?.includeInactive && content.active === false) continue;
       const question: Question = {
         ...content,
         stepId: runtimeStepId(placement.stepId, flow),

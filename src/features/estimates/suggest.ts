@@ -416,6 +416,7 @@ export function structuralRuleIssues(
     services: string[];
     question: (id: string) => { type: QuestionType; options: string[] } | null;
     placed: (serviceId: string, questionId: string) => boolean;
+    isEligible?: (questionId: string) => boolean;
   },
 ): string[] {
   if (rules === undefined) return [];
@@ -439,11 +440,22 @@ export function structuralRuleIssues(
     if (typeof row.serviceId === "string" && typeof row.questionId === "string" && question && !ctx.placed(row.serviceId, row.questionId)) {
       issues.push(`Estimate rule "${id}" uses a question that is not on that service.`);
     }
+    if (typeof row.questionId === "string" && question && ctx.isEligible && !ctx.isEligible(row.questionId)) {
+      issues.push(`Estimate rule "${id}" uses question "${row.questionId}" which is not eligible for estimate rules.`);
+    }
     if (!isRuleOperator(row.operator) || !question || !operatorsForQuestion(question.type).includes(row.operator)) {
       issues.push(`Estimate rule "${id}" uses an operator that does not fit its question.`);
     }
     const optionIds = Array.isArray(row.optionIds) ? row.optionIds.filter((item) => typeof item === "string") : [];
-    if (row.operator === "option_eq" || row.operator === "option_has") {
+    if (row.operator === "option_eq") {
+      if (optionIds.length !== 1) {
+        issues.push(`Estimate rule "${id}" needs exactly one option id.`);
+      }
+      for (const optionId of optionIds) {
+        if (question && !question.options.includes(optionId)) issues.push(`Estimate rule "${id}" uses a missing option "${optionId}".`);
+      }
+    }
+    if (row.operator === "option_has") {
       if (optionIds.length === 0 || optionIds.length !== (Array.isArray(row.optionIds) ? row.optionIds.length : 0)) {
         issues.push(`Estimate rule "${id}" needs option ids.`);
       }

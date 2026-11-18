@@ -11,6 +11,7 @@ export function OptionSelect({
   disabled,
   className,
   size = "default",
+  placeholder,
   ariaInvalid,
   ariaDescribedBy,
 }: {
@@ -22,6 +23,7 @@ export function OptionSelect({
   disabled?: boolean;
   className?: string;
   size?: "sm" | "default";
+  placeholder?: string;
   ariaInvalid?: boolean;
   ariaDescribedBy?: string;
 }) {
@@ -35,7 +37,7 @@ export function OptionSelect({
         size={size}
         className={className}
       >
-        <SelectValue />
+        <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent position="popper" className="z-[80]">
         {options.map((option) => (

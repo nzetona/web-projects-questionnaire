@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { ChevronDown, ChevronUp, CircleHelp, MoreHorizontal, XIcon } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, CircleHelp, MoreHorizontal, XIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -22,11 +22,21 @@ import {
 } from "@/features/questionnaire/slugs";
 import type { Definition, Localized, QuestionType } from "@/features/questionnaire/types";
 import {
+  findVisibilityConditionIssues,
   projectToRuntime,
   type QuestionnaireV2,
   type QuestionDefinition,
+  type VisibilityConditionIssue,
 } from "@/features/questionnaire/v2";
-import { questionOwner, removalImpact, removeQuestionFromDraft } from "@/features/questionnaire/ownership";
+import {
+  deactivateQuestionInDraft,
+  questionDeactivationImpact,
+  questionOwner,
+  questionReactivationImpact,
+  reactivateQuestionInDraft,
+  removalImpact,
+  removeQuestionFromDraft,
+} from "@/features/questionnaire/ownership";
 import { EstimateRules } from "./estimate-rules";
 import {
   blankQuestion,
@@ -178,12 +188,14 @@ function ConditionCell({
   values,
   stepTitle,
   onOpen,
+  issue,
 }: {
   places: PlacementDraft[];
   names: Map<string, string>;
   values: Map<string, string>;
   stepTitle: (stepId: string) => string;
   onOpen: () => void;
+  issue?: VisibilityConditionIssue;
 }) {
   const t = useTranslations("staff");
   const rules = places.reduce((total, place) => total + conditionRuleCount(place.visibleWhen), 0);
@@ -198,6 +210,15 @@ function ConditionCell({
           {stepTitle(place.stepId)}: {conditionLabel(place.visibleWhen, names, values, joiners)}
         </span>
       ))}
+      {issue ? (
+        <span
+          className="mt-1 inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-200"
+          title={issue.message}
+        >
+          <AlertTriangle className="size-3" />
+          <span>{issue.kind === "multi_parent" ? t("warningMultiParent") : t("warningCrossStep")}</span>
+        </span>
+      ) : null}
     </button>
   );
 }
@@ -696,6 +717,49 @@ export function QuestionnaireEditor({
     });
   }
 
+  function deactivateQuestion(id: string) {
+    const currentDefinition = draftRef.current?.definition;
+    if (!currentDefinition) return;
+    const impact = questionDeactivationImpact(currentDefinition, id, locale === "ar" ? "ar" : "en");
+    if (impact.blocked) {
+      ask({
+        title: t("cannotDeactivateQuestion"),
+        message: impact.reasons.join("\n\n"),
+        confirmLabel: t("ok"),
+      });
+      return;
+    }
+    ask({
+      title: t("deactivateQuestion"),
+      message: t("deactivateQuestionConfirm"),
+      confirmLabel: t("deactivate"),
+      cancelLabel: t("cancel"),
+      destructive: true,
+      onConfirm: () => {
+        const latestDefinition = draftRef.current?.definition;
+        if (!latestDefinition) return;
+        const next = deactivateQuestionInDraft(latestDefinition, id);
+        if (next) update(next);
+      },
+    });
+  }
+
+  function reactivateQuestion(id: string) {
+    const currentDefinition = draftRef.current?.definition;
+    if (!currentDefinition) return;
+    const impact = questionReactivationImpact(currentDefinition, id, locale === "ar" ? "ar" : "en");
+    if (impact.blocked) {
+      ask({
+        title: t("cannotReactivateQuestion"),
+        message: impact.reasons.join("\n\n"),
+        confirmLabel: t("ok"),
+      });
+      return;
+    }
+    const next = reactivateQuestionInDraft(currentDefinition, id);
+    if (next) update(next);
+  }
+
   function finishClose() {
     setOpenId(null);
     setQuestion(null);
@@ -878,6 +942,8 @@ export function QuestionnaireEditor({
             });
           }}
           onDuplicate={duplicate}
+          onDeactivate={deactivateQuestion}
+          onReactivate={reactivateQuestion}
           onDelete={removeQuestion}
           onChange={update}
           onOpenService={(id) => {
@@ -1097,6 +1163,8 @@ function QuestionsTable({
   locale,
   onEdit,
   onDuplicate,
+  onDeactivate,
+  onReactivate,
   onDelete,
   onChange,
   onOpenService,
@@ -1108,6 +1176,8 @@ function QuestionsTable({
     options?: { tab?: DialogTab; serviceId?: string; stepId?: string },
   ) => void;
   onDuplicate: (id: string) => void;
+  onDeactivate: (id: string) => void;
+  onReactivate: (id: string) => void;
   onDelete: (id: string) => void;
   onChange: (definition: QuestionnaireV2) => void;
   onOpenService: (serviceId: string) => void;
@@ -1117,6 +1187,7 @@ function QuestionsTable({
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [stepFilter, setStepFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [answerFilter, setAnswerFilter] = useState("all");
   const [requiredFilter, setRequiredFilter] = useState("all");
   const [conditionFilter, setConditionFilter] = useState("all");
@@ -1141,10 +1212,19 @@ function QuestionsTable({
     return map;
   }, [definition, locale]);
 
+  const conditionIssues = useMemo(() => {
+    const map = new Map<string, VisibilityConditionIssue>();
+    for (const issue of findVisibilityConditionIssues(definition, locale)) {
+      map.set(issue.questionId, issue);
+    }
+    return map;
+  }, [definition, locale]);
+
   const orderingReady =
     typeFilter !== "all" &&
     stepFilter !== "all" &&
     search.trim() === "" &&
+    statusFilter === "all" &&
     answerFilter === "all" &&
     requiredFilter === "all" &&
     conditionFilter === "all";
@@ -1157,6 +1237,8 @@ function QuestionsTable({
       if (search.trim() && !haystack.includes(search.trim().toLowerCase())) return false;
       if (!orderingReady && typeFilter !== "all" && !places.some((place) => place.scope === typeFilter)) return false;
       if (!orderingReady && stepFilter !== "all" && !places.some((place) => place.stepId === stepFilter)) return false;
+      if (statusFilter === "active" && item.active === false) return false;
+      if (statusFilter === "inactive" && item.active !== false) return false;
       if (answerFilter !== "all" && item.type !== answerFilter) return false;
       if (requiredFilter === "required" && !item.required) return false;
       if (requiredFilter === "optional" && item.required) return false;
@@ -1165,7 +1247,7 @@ function QuestionsTable({
       if (conditionFilter === "always" && conditional) return false;
       return true;
     });
-  }, [definition, orderingReady, typeFilter, stepFilter, search, answerFilter, requiredFilter, conditionFilter]);
+  }, [definition, orderingReady, typeFilter, stepFilter, statusFilter, search, answerFilter, requiredFilter, conditionFilter]);
 
   function stepTitle(stepId: string) {
     const step = definition.steps.find((item) => item.id === stepId);
@@ -1239,11 +1321,21 @@ function QuestionsTable({
                 ...definition.steps.map((step) => ({ value: step.id, label: copy(step.title, locale) })),
               ]}
             />
+            <OptionSelect
+              label={t("status")}
+              value={statusFilter}
+              onValueChange={(value) => { setStatusFilter(value); setPage(1); }}
+              options={[
+                { value: "all", label: t("allStatuses") },
+                { value: "active", label: t("statusActive") },
+                { value: "inactive", label: t("statusInactive") },
+              ]}
+            />
             <Button type="button" size="sm" variant={moreFilters || extraFilters > 0 ? "secondary" : "outline"} aria-expanded={moreFilters} onClick={() => setMoreFilters((open) => !open)}>
               {extraFilters > 0 ? t("moreFiltersCount", { count: extraFilters }) : t("moreFilters")}
             </Button>
-            {search.trim() || typeFilter !== "all" || stepFilter !== "all" || extraFilters > 0 ? (
-              <Button type="button" size="sm" variant="ghost" onClick={() => { setSearch(""); setTypeFilter("all"); setStepFilter("all"); setAnswerFilter("all"); setRequiredFilter("all"); setConditionFilter("all"); setPage(1); }}>{t("clearFilters")}</Button>
+            {search.trim() || typeFilter !== "all" || stepFilter !== "all" || statusFilter !== "all" || extraFilters > 0 ? (
+              <Button type="button" size="sm" variant="ghost" onClick={() => { setSearch(""); setTypeFilter("all"); setStepFilter("all"); setStatusFilter("all"); setAnswerFilter("all"); setRequiredFilter("all"); setConditionFilter("all"); setPage(1); }}>{t("clearFilters")}</Button>
             ) : null}
           </>
         }
@@ -1310,7 +1402,12 @@ function QuestionsTable({
               return (
                 <TableRow key={item.id} className={rowClass}>
                   <TableCell className={`w-[28%] whitespace-normal ${cellClass}`}>
-                    <p className="line-clamp-2 font-medium">{copy(item.label, locale) || item.id}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="line-clamp-2 font-medium">{copy(item.label, locale) || item.id}</p>
+                      {item.active === false ? (
+                        <Badge variant="secondary">{t("statusInactive")}</Badge>
+                      ) : null}
+                    </div>
                   </TableCell>
                   <TableCell className={`whitespace-normal ${cellClass}`}>
                     {shared ? (
@@ -1335,7 +1432,14 @@ function QuestionsTable({
                     <Badge variant={item.required ? "default" : "secondary"}>{item.required ? t("requiredField") : t("optionalField")}</Badge>
                   </TableCell>
                   <TableCell className={`max-w-56 whitespace-normal ${cellClass}`}>
-                    <ConditionCell places={places} names={names} values={optionValues} stepTitle={stepTitle} onOpen={() => onEdit(item, { tab: "conditions" })} />
+                    <ConditionCell
+                      places={places}
+                      names={names}
+                      values={optionValues}
+                      stepTitle={stepTitle}
+                      onOpen={() => onEdit(item, { tab: "conditions" })}
+                      issue={conditionIssues.get(item.id)}
+                    />
                   </TableCell>
                   <TableCell className={`sticky end-0 bg-card group-hover:bg-muted/50 ${cellClass}`}>
                     <div className="flex items-center justify-end gap-1">
@@ -1358,6 +1462,15 @@ function QuestionsTable({
                       />
                       <RowMenu>
                         <DropdownMenuItem onSelect={() => onDuplicate(item.id)}>{t("duplicateQuestion")}</DropdownMenuItem>
+                        {item.active === false ? (
+                          <DropdownMenuItem onSelect={() => onReactivate(item.id)}>
+                            {t("reactivateQuestion")}
+                          </DropdownMenuItem>
+                        ) : (
+                          <DropdownMenuItem onSelect={() => onDeactivate(item.id)}>
+                            {t("deactivateQuestion")}
+                          </DropdownMenuItem>
+                        )}
                         {impact.blockedReason ? (
                           <DropdownMenuLabel className="max-w-60 whitespace-normal font-normal">
                             {impact.blockedReason === "company_binding"

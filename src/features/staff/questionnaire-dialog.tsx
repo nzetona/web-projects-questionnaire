@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { ChevronDown, ChevronUp, Copy } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/features/staff/confirm-dialog";
 import { OptionSelect } from "@/features/staff/option-select";
@@ -10,7 +10,15 @@ import { DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/compon
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { LIMITS, type Condition, type QuestionType } from "@/features/questionnaire/types";
-import { createOptionId, type QuestionnaireV2, type QuestionDefinition } from "@/features/questionnaire/v2";
+import {
+  createOptionId,
+  earlierQuestionsInStep,
+  findVisibilityConditionIssues,
+  isQuestionEligibleForRules,
+  rulesReferencingQuestion,
+  type QuestionnaireV2,
+  type QuestionDefinition,
+} from "@/features/questionnaire/v2";
 import {
   choiceType,
   earlierQuestionIds,
@@ -106,6 +114,9 @@ export function questionIssues(
     issues.push({ tab: "answer", field: "type", message: t("protectedAnswer") });
   }
   if (contact && !question.required) issues.push({ tab: "answer", field: "required", message: t("protectedAnswer") });
+  if (question.eligibleForEstimateRules === false && rulesReferencingQuestion(definition, question.id).length > 0) {
+    issues.push({ tab: "answer", field: "eligibleForEstimateRules", message: t("cannotDisableEligibleRules") });
+  }
   if (question.type === "multi_choice") {
     const count = question.options?.length ?? 0;
     if (question.maxNormal !== undefined && (!Number.isInteger(question.maxNormal) || question.maxNormal < 1 || question.maxNormal > count)) {
@@ -384,7 +395,6 @@ export function QuestionDialog({
           <PlacementSettings
             definition={effectiveDefinition}
             locale={locale}
-            question={question}
             placements={placements}
             locked={locked}
             error={error("placement")}
@@ -431,6 +441,9 @@ function AnswerSettings({
   const t = useTranslations("staff");
   const concept = copy(definition.serviceLabel, locale);
   const types: QuestionType[] = ["single_choice_cards", "single_choice", "multi_choice", "short_text", "long_text", "url", "url_list", "email", "phone"];
+  const isEligible = isQuestionEligibleForRules(question, definition);
+  const referencingRules = rulesReferencingQuestion(definition, question.id);
+  const [showBlocked, setShowBlocked] = useState(false);
   return (
     <div className="grid gap-4">
       <Field label={t("answerType")} error={error("type")}>
@@ -454,6 +467,46 @@ function AnswerSettings({
         />
         {t("requiresEstimateReview")}
       </label>
+      <div className="grid gap-1">
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={isEligible}
+            onChange={(event) => {
+              if (!event.target.checked) {
+                if (referencingRules.length > 0) {
+                  setShowBlocked(true);
+                  return;
+                }
+                setShowBlocked(false);
+                onQuestion({ ...question, eligibleForEstimateRules: false });
+              } else {
+                setShowBlocked(false);
+                onQuestion({ ...question, eligibleForEstimateRules: true });
+              }
+            }}
+          />
+          {t("useInEstimateRules")}
+        </label>
+        <p className="text-xs text-muted-foreground ms-6">{t("useInEstimateRulesHelp")}</p>
+        {(showBlocked || error("eligibleForEstimateRules")) && referencingRules.length > 0 ? (
+          <div className="ms-6 mt-1 rounded-md border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive">
+            <p className="font-medium">{t("cannotDisableEligibleRules")}</p>
+            <p className="mt-1 font-semibold">{t("referencingRulesTitle")}</p>
+            <ul className="mt-1 list-disc list-inside space-y-0.5">
+              {referencingRules.map((rule) => {
+                const service = definition.services.find((s) => s.id === rule.serviceId);
+                const serviceName = service ? copy(service.label, locale) : rule.serviceId;
+                return (
+                  <li key={rule.id}>
+                    {serviceName} · {t(`operator_${rule.operator}`)} · {rule.catalogItemId}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
+      </div>
       {error("required") ? <p className="text-sm text-destructive">{error("required")}</p> : null}
       {limitNote(question.type, t) ? <p className="text-sm text-muted-foreground">{limitNote(question.type, t)}</p> : null}
       {selector ? (
@@ -553,7 +606,6 @@ function ChoiceEditor({
 function PlacementSettings({
   definition,
   locale,
-  question,
   placements,
   locked,
   error,
@@ -562,7 +614,6 @@ function PlacementSettings({
 }: {
   definition: QuestionnaireV2;
   locale: "en" | "ar";
-  question: QuestionDefinition;
   placements: PlacementDraft[];
   locked: boolean;
   error?: string;
@@ -582,17 +633,6 @@ function PlacementSettings({
   const step = definition.steps.find((item) => item.id === current?.stepId);
   const availableSteps = serviceId ? stepsFor(serviceId) : [];
 
-  function position(scope: string, stepId: string) {
-    const steps =
-      scope === "initial"
-        ? definition.sharedLayout.initial
-        : scope === "terminal"
-          ? definition.sharedLayout.terminal
-          : stepsFor(scope);
-    const entry = steps.find((item) => item.stepId === stepId);
-    const index = entry?.questions.findIndex((item) => item.questionId === question.id) ?? -1;
-    return index >= 0 ? index + 1 : (entry?.questions.length ?? 0) + 1;
-  }
   return (
     <div className="grid gap-4">
       <p className="text-sm text-muted-foreground">{t("ownedPlacementHelp", { label: concept })}</p>
@@ -682,11 +722,6 @@ function PlacementSettings({
               ]}
             />
           </Field>
-          {serviceId && current?.stepId ? (
-            <Field label={t("positionColumn")}>
-              <Input value={String(position(serviceId, current.stepId))} readOnly />
-            </Field>
-          ) : null}
           {serviceId && availableSteps.length === 0 ? (
             <div className="grid gap-2 rounded-lg border border-dashed p-3 sm:col-span-2">
               <p className="text-sm text-muted-foreground">{t("addStepInServiceFirst")}</p>
@@ -764,14 +799,23 @@ function ConditionSettings({
     <div className="grid gap-4">
       {placements.map((place, index) => {
         const builder = readBuilder(place.visibleWhen);
-        const earlier = [...earlierQuestionIds(definition, place.scope, place.stepId, question.id)]
-          .flatMap((id) => {
-            const source = definition.questions.find((item) => item.id === id);
-            return source ? [source] : [];
-          });
+        const earlier = earlierQuestionsInStep(definition, place.scope, place.stepId, question.id);
+        const conditionIssues = findVisibilityConditionIssues(definition, locale).filter(
+          (issue) => issue.questionId === question.id && issue.scope === place.scope && issue.stepId === place.stepId,
+        );
         return (
           <div key={`${place.scope}-${place.stepId}`} className="grid gap-3 rounded-lg border p-3">
             <p className="text-sm font-medium">{title(place.scope, place.stepId)}</p>
+            {conditionIssues.map((issue, idx) => (
+              <div key={idx} className="flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+                <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+                <div className="grid gap-1">
+                  <p className="font-semibold">{t("conditionLegacyWarningTitle")}</p>
+                  <p>{issue.message}</p>
+                  <p className="text-muted-foreground">{t("conditionLegacyAction")}</p>
+                </div>
+              </div>
+            ))}
             <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" variant={builder.mode === "always" ? "default" : "outline"} disabled={locked} onClick={() => update(index, { op: "always" })}>{t("showAlways")}</Button>
               <Button type="button" size="sm" variant={builder.mode === "always" ? "outline" : "default"} disabled={locked || earlier.length === 0} onClick={() => update(index, writeBuilder({ mode: "all", rules: [{ field: earlier[0]?.id ?? "", op: operatorsFor(earlier[0]?.type ?? "short_text")[0] ?? "eq", value: "", values: [] }] }))}>{t("showWhen")}</Button>
@@ -874,6 +918,7 @@ function ConditionSettings({
             <p className="text-sm text-muted-foreground">{t("showAlways")}</p>
           ) : (
             <RuleList
+              isNotice
               definition={definition}
               locale={locale}
               builder={noticeBuilder}
@@ -899,21 +944,53 @@ function RuleList({
   builder,
   sources,
   onChange,
+  isNotice = false,
 }: {
   definition: QuestionnaireV2;
   locale: "en" | "ar";
   builder: Extract<ConditionBuilder, { mode: "all" | "any" }>;
   sources: QuestionDefinition[];
   onChange: (builder: ConditionBuilder) => void;
+  isNotice?: boolean;
 }) {
   const t = useTranslations("staff");
-  const operatorLabel = (op: ConditionRule["op"]) => t(op === "eq" ? "operatorIs" : op === "in" ? "operatorIsOneOf" : op === "has" ? "operatorIncludes" : "operatorIncludesAny");
+  const operatorLabel = (op: ConditionRule["op"]) =>
+    t(op === "eq" ? "operatorIs" : op === "in" ? "operatorIsOneOf" : op === "has" ? "operatorIncludes" : "operatorIncludesAny");
+
   function setRule(index: number, rule: ConditionRule) {
     onChange({ ...builder, rules: builder.rules.map((item, itemIndex) => itemIndex === index ? rule : item) });
   }
+
+  const activeParentId = !isNotice ? (builder.rules[0]?.field || sources[0]?.id || "") : "";
+  const parentSource = !isNotice
+    ? (sources.find((item) => item.id === activeParentId) ?? definition.questions.find((item) => item.id === activeParentId))
+    : null;
+
   return (
     <div className="grid gap-3">
       <p className="text-sm">{t("showThisQuestionWhen")}</p>
+
+      {!isNotice && sources.length > 0 ? (
+        <div className="grid gap-1">
+          <OptionSelect
+            label={t("conditionSource")}
+            className="w-full"
+            value={activeParentId}
+            onValueChange={(field) => {
+              const nextSource = sources.find((item) => item.id === field);
+              const op = operatorsFor(nextSource?.type ?? "short_text")[0] ?? "eq";
+              onChange({
+                ...builder,
+                rules: builder.rules.length > 0
+                  ? builder.rules.map((r) => ({ ...r, field, op, value: "", values: [] }))
+                  : [{ field, op, value: "", values: [] }],
+              });
+            }}
+            options={sources.map((item) => ({ value: item.id, label: copy(item.label, locale) }))}
+          />
+        </div>
+      ) : null}
+
       {builder.rules.length > 1 ? (
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" variant={builder.mode === "all" ? "default" : "outline"} onClick={() => onChange({ ...builder, mode: "all" })}>{t("matchAll")}</Button>
@@ -921,25 +998,29 @@ function RuleList({
         </div>
       ) : null}
       {builder.rules.map((rule, index) => {
-        const source = sources.find((item) => item.id === rule.field) ?? definition.questions.find((item) => item.id === rule.field);
+        const source = isNotice
+          ? (sources.find((item) => item.id === rule.field) ?? definition.questions.find((item) => item.id === rule.field))
+          : (parentSource ?? sources.find((item) => item.id === rule.field) ?? definition.questions.find((item) => item.id === rule.field));
         const operators = operatorsFor(source?.type ?? "short_text");
         const multiple = rule.op === "in" || rule.op === "any";
         const options = source?.id === definition.systemBindings.serviceQuestionId
           ? [...definition.services].sort((left, right) => left.order - right.order).map((type) => ({ value: type.id, label: type.label }))
           : source?.options ?? [];
         return (
-          <div key={`${rule.field}-${index}`} className="grid gap-2">
-            <OptionSelect
-              label={t("conditionSource")}
-              className="w-full"
-              value={rule.field}
-              onValueChange={(field) => {
-                const nextSource = sources.find((item) => item.id === field);
-                const op = operatorsFor(nextSource?.type ?? "short_text")[0] ?? "eq";
-                setRule(index, { field, op, value: "", values: [] });
-              }}
-              options={sources.map((item) => ({ value: item.id, label: copy(item.label, locale) }))}
-            />
+          <div key={`${rule.field}-${index}`} className="grid gap-2 rounded-md border border-muted p-2.5">
+            {isNotice ? (
+              <OptionSelect
+                label={t("conditionSource")}
+                className="w-full"
+                value={rule.field}
+                onValueChange={(field) => {
+                  const nextSource = sources.find((item) => item.id === field);
+                  const op = operatorsFor(nextSource?.type ?? "short_text")[0] ?? "eq";
+                  setRule(index, { field, op, value: "", values: [] });
+                }}
+                options={sources.map((item) => ({ value: item.id, label: copy(item.label, locale) }))}
+              />
+            ) : null}
             <OptionSelect
               label={t("conditionOperator")}
               className="w-full"
@@ -972,11 +1053,29 @@ function RuleList({
             <p className="text-sm text-muted-foreground">
               {source ? `“${copy(source.label, locale)}” → “${operatorLabel(rule.op)}” → “${multiple ? rule.values.map((value) => copy(options.find((option) => option.value === value)?.label ?? { en: value, ar: value }, locale)).join(", ") : copy(options.find((option) => option.value === rule.value)?.label ?? { en: rule.value, ar: rule.value }, locale)}”` : null}
             </p>
-            <Button type="button" size="sm" variant="outline" className="w-fit" onClick={() => onChange({ ...builder, rules: builder.rules.filter((_, itemIndex) => itemIndex !== index) })}>{t("removeCondition")}</Button>
+            {builder.rules.length > 1 ? (
+              <Button type="button" size="sm" variant="outline" className="w-fit" onClick={() => onChange({ ...builder, rules: builder.rules.filter((_, itemIndex) => itemIndex !== index) })}>{t("removeCondition")}</Button>
+            ) : null}
           </div>
         );
       })}
-      <Button type="button" size="sm" variant="outline" className="w-fit" onClick={() => onChange({ ...builder, rules: [...builder.rules, { field: sources[0]?.id ?? "", op: operatorsFor(sources[0]?.type ?? "short_text")[0] ?? "eq", value: "", values: [] }] })}>{t("addCondition")}</Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="w-fit"
+        onClick={() => {
+          const targetField = isNotice ? (sources[0]?.id ?? "") : (activeParentId || sources[0]?.id || "");
+          const targetSource = sources.find((s) => s.id === targetField) ?? definition.questions.find((q) => q.id === targetField);
+          const op = operatorsFor(targetSource?.type ?? "short_text")[0] ?? "eq";
+          onChange({
+            ...builder,
+            rules: [...builder.rules, { field: targetField, op, value: "", values: [] }],
+          });
+        }}
+      >
+        {t("addCondition")}
+      </Button>
     </div>
   );
 }
