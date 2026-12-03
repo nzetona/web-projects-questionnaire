@@ -1,7 +1,9 @@
 import { requireActiveSession } from "@/server/auth/access";
 import { PuppeteerPdfRenderer } from "@/server/pdf/puppeteer-renderer";
 import { approveProposalRevision } from "@/server/proposals/revisions";
-import { localProposalStorage } from "@/server/proposals/storage";
+import { proposalStorage } from "@/server/proposals/storage";
+
+export const maxDuration = 60;
 
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string; revisionId: string }> }) {
   const session = await requireActiveSession();
@@ -13,7 +15,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     id,
     revisionId,
     new PuppeteerPdfRenderer(),
-    localProposalStorage(),
+    proposalStorage(),
   );
   if (result.kind === "not_found") return Response.json({ error: "not_found" }, { status: 404 });
   if (result.kind === "forbidden") return Response.json({ error: "forbidden" }, { status: 403 });

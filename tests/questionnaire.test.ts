@@ -73,9 +73,10 @@ describe("confirmed questionnaire rules", () => {
     );
   });
 
-  it("keeps wholesale questions on the features step for B2B only", () => {
+  it("keeps wholesale questions on the business step for B2B only", () => {
     const b2b = { service: "ecommerce", e_customers: "b2b" };
-    expect(question("e_wholesale_registration").stepId).toBe("e_features_step");
+    expect(question("e_wholesale_registration").stepId).toBe("e_business");
+    expect(question("e_wholesale_prices").stepId).toBe("e_business");
     expect(question("e_customers").stepId).toBe("e_business");
     expect(questionIsVisible(definition, b2b, "e_wholesale_prices")).toBe(true);
     expect(questionIsVisible(definition, { service: "ecommerce", e_customers: "b2c" }, "e_wholesale_registration")).toBe(

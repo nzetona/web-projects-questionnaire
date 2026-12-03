@@ -1,8 +1,24 @@
 import type { NextConfig } from "next";
 
+const chromiumTrace = [
+  "./node_modules/@sparticuz/chromium/**/*",
+  "./node_modules/@fontsource/noto-sans/files/*",
+  "./node_modules/@fontsource/noto-naskh-arabic/files/*",
+];
+
 const nextConfig: NextConfig = {
-  output: "standalone",
-  serverExternalPackages: ["puppeteer"],
+  experimental: {
+    agentUpgrade: "security",
+  },
+  serverExternalPackages: ["puppeteer", "puppeteer-core", "@sparticuz/chromium"],
+  outputFileTracingIncludes: {
+    "/api/questionnaire-pdf/route": chromiumTrace,
+    "/api/brief-pdf/route": chromiumTrace,
+    "/api/staff/submissions/[id]/pdf/route": chromiumTrace,
+    "/api/staff/submissions/[id]/proposal/route": chromiumTrace,
+    "/api/staff/submissions/[id]/revisions/[revisionId]/approve/route": chromiumTrace,
+    "/api/staff/submissions/[id]/revisions/[revisionId]/pdf/route": chromiumTrace,
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

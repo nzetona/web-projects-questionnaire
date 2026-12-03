@@ -18,7 +18,7 @@ loadLocalEnv();
 const { currentEmailMode } = await import("../src/server/email/mode.ts");
 const { runEmailWorker } = await import("../src/server/email/outbox.ts");
 const { mailpitSender } = await import("../src/server/email/transport.ts");
-const { localProposalStorage } = await import("../src/server/proposals/storage.ts");
+const { proposalStorage } = await import("../src/server/proposals/storage.ts");
 const { closeDatabase } = await import("../src/server/db/index.ts");
 
 try {
@@ -28,7 +28,7 @@ try {
   } else if (mode === "live") {
     console.log("Live email is unavailable.");
   } else {
-    const result = await runEmailWorker({ transport: mailpitSender(), storage: localProposalStorage() });
+    const result = await runEmailWorker({ transport: mailpitSender(), storage: proposalStorage() });
     console.log(`Accepted ${result.accepted}, failed ${result.failed}.`);
   }
 } catch (error) {

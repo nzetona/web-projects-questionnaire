@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import puppeteer, { type Browser } from "puppeteer";
+import type { Browser } from "puppeteer-core";
 import type { ProposalDocument } from "@/features/proposals/document";
 import type { PdfRenderer } from "./renderer";
 import { renderProposalHtml } from "./proposal-template";
@@ -28,6 +28,24 @@ export async function questionnaireFonts(): Promise<TemplateFonts> {
   return { sans, arabic };
 }
 
+async function launchBrowser(): Promise<Browser> {
+  if (process.env.VERCEL) {
+    const [{ default: chromium }, { default: puppeteerCore }] = await Promise.all([
+      import("@sparticuz/chromium"),
+      import("puppeteer-core"),
+    ]);
+    chromium.setGraphicsMode = false;
+    const browser = await puppeteerCore.launch({
+      args: chromium.args,
+      executablePath: await chromium.executablePath(),
+      headless: true,
+    });
+    return browser;
+  }
+  const { default: puppeteer } = await import("puppeteer");
+  return puppeteer.launch({ headless: true });
+}
+
 function ownedBrowser(browser: Browser): OwnedBrowser {
   const owned = browser as OwnedBrowser;
   owned.forceClose = () => {
@@ -51,7 +69,7 @@ export class PuppeteerPdfRenderer implements PdfRenderer {
       slot: renderSlot,
       timeoutMs: RENDER_TIMEOUT_MS,
       cleanupMs: CLEANUP_MS,
-      start: async () => ownedBrowser(await puppeteer.launch({ headless: true })),
+      start: async () => ownedBrowser(await launchBrowser()),
       run: async (browser) => {
         const page = await browser.newPage();
         try {

@@ -1,6 +1,6 @@
 # Effective web projects questionnaire
 
-Local app for the bilingual project questionnaire. The database is MAMP MySQL 8.0.44 on port 8889, treated as the current MySQL 8.0 line. Email stays disabled unless `EMAIL_MODE` is `mailpit`. `pnpm email:work` sends queued proposal and password-reset jobs to local Mailpit and then exits. A reset request creates no job while email is off. Live delivery stays off.
+Local app for the bilingual project questionnaire. Local development uses MAMP MySQL 8.0.44 on port 8889, treated as the current MySQL 8.0 line. Production runs on Vercel with TiDB Cloud Starter. Email stays disabled unless `EMAIL_MODE` is `mailpit`. `pnpm email:work` sends queued proposal and password-reset jobs to local Mailpit and then exits. A reset request creates no job while email is off. Live delivery stays off.
 
 ## Setup
 
@@ -39,7 +39,7 @@ pnpm lint
 pnpm build
 ```
 
-The production build uses Next.js standalone output. MAMP's Apache and PHP are not used.
+Production is a Vercel project on Node 22. Set `DATABASE_URL` to the TiDB TLS connection string, `PUBLIC_APP_URL` and `BETTER_AUTH_URL` to the same `https://` origin, `BETTER_AUTH_SECRET`, `EMAIL_MODE=disabled`, and `BLOB_READ_WRITE_TOKEN` from the Vercel Blob store. Approved proposal PDFs go to that private store. Locally they stay in `storage/proposals/`. On Vercel, set `PUPPETEER_SKIP_DOWNLOAD=true` so `pnpm install` skips downloading the heavy local Chromium binary during the build. Run `pnpm db:migrate`, `pnpm staff:bootstrap`, and `pnpm questionnaire:publish` against the TiDB URL before the first deploy. The Vercel build does not migrate. MAMP's Apache and PHP are not used.
 
 Database tests require `TEST_DATABASE_URL`. Its database name must end in `_test` and must be a different database from `DATABASE_URL`. Create that database before the suite and grant the application user access to it only; the suite does not create or write the application database. It migrates and publishes its fixture only in the test database, then checks that the application database was not written. `EMAIL_MODE` stays `disabled` unless a local Mailpit check sets it to `mailpit` for that process. Do not set `EMAIL_MODE` to `live`.
 

@@ -7,6 +7,8 @@ import { readBoundedBody } from "@/server/http/bounded-body";
 import { resumeAttempt } from "@/server/questionnaire/attempt";
 import { allowPublicRequest } from "@/server/questionnaire/public-limit";
 
+export const maxDuration = 60;
+
 function isLocale(value: unknown): value is Locale {
   return value === "en" || value === "ar";
 }
