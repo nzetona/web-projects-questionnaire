@@ -7,6 +7,9 @@ const chromiumTrace = [
 ];
 
 const nextConfig: NextConfig = {
+  experimental: {
+    agentUpgrade: "security",
+  },
   serverExternalPackages: ["puppeteer", "puppeteer-core", "@sparticuz/chromium"],
   outputFileTracingIncludes: {
     "/api/questionnaire-pdf/route": chromiumTrace,
