@@ -2,11 +2,34 @@ import { describe, expect, it } from "vitest";
 import { adaptToV2, earlierQuestionsInStep, findVisibilityConditionIssues, publishReadiness, type QuestionnaireV2 } from "../src/features/questionnaire/v2.ts";
 import { questionnaireSeed } from "../src/features/questionnaire/seed.ts";
 
+function withInvalidVisibility(base: QuestionnaireV2): QuestionnaireV2 {
+  const def = structuredClone(base);
+  const ecommerce = def.flows.find((flow) => flow.serviceId === "ecommerce");
+  const operations = ecommerce?.steps.find((step) => step.stepId === "e_operations");
+  const countries = operations?.questions.find((item) => item.questionId === "e_cod_countries");
+  if (!countries) throw new Error("expected the cash-on-delivery countries question");
+  countries.visibleWhen = {
+    op: "and",
+    rules: [
+      { op: "has", field: "e_payments", value: "cod" },
+      { op: "eq", field: "e_cod_scope", value: "selected" },
+    ],
+  };
+  const business = ecommerce?.steps.find((step) => step.stepId === "e_business");
+  const features = ecommerce?.steps.find((step) => step.stepId === "e_features_step");
+  const registrationIndex = business?.questions.findIndex((item) => item.questionId === "e_wholesale_registration") ?? -1;
+  const registration = registrationIndex >= 0 ? business?.questions.splice(registrationIndex, 1)[0] : undefined;
+  if (!registration || !features) throw new Error("expected the wholesale registration question");
+  registration.visibleWhen = { op: "in", field: "e_customers", values: ["both", "b2b"] };
+  features.questions.unshift(registration);
+  return def;
+}
+
 describe("simplified question visibility conditions", () => {
   const base = adaptToV2(questionnaireSeed);
 
   it("identifies existing multi-parent and cross-step visibility conditions and reports actionable warnings", () => {
-    const issues = findVisibilityConditionIssues(base, "en");
+    const issues = findVisibilityConditionIssues(withInvalidVisibility(base), "en");
     expect(issues.length).toBeGreaterThan(0);
 
     const multiParentIssue = issues.find((i) => i.kind === "multi_parent");
@@ -22,7 +45,7 @@ describe("simplified question visibility conditions", () => {
   });
 
   it("blocks publishing when active services have multi-parent or cross-step visibility conditions", () => {
-    const readinessIssues = publishReadiness(base);
+    const readinessIssues = publishReadiness(withInvalidVisibility(base));
     expect(readinessIssues.some((msg) => msg.includes("references multiple parent questions"))).toBe(true);
     expect(readinessIssues.some((msg) => msg.includes("in another step"))).toBe(true);
   });
@@ -143,7 +166,7 @@ describe("simplified question visibility conditions", () => {
     codCountriesPlacement.visibleWhen = { op: "eq", field: "e_cod_scope", value: "selected" };
 
     // 2) Correct e_wholesale_registration and e_wholesale_prices: remove cross-step dependency on e_customers
-    const featStep = ecommerceFlow.steps.find((s) => s.stepId === "e_features_step")!;
+    const featStep = ecommerceFlow.steps.find((s) => s.stepId === "e_business")!;
     const regPlacement = featStep.questions.find((q) => q.questionId === "e_wholesale_registration")!;
     const pricesPlacement = featStep.questions.find((q) => q.questionId === "e_wholesale_prices")!;
     regPlacement.visibleWhen = { op: "always" };

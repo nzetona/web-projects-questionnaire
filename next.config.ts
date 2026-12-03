@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
-const chromiumTrace = ["./node_modules/@sparticuz/chromium/**/*"];
+const chromiumTrace = [
+  "./node_modules/@sparticuz/chromium/**/*",
+  "./node_modules/@fontsource/noto-sans/files/*",
+  "./node_modules/@fontsource/noto-naskh-arabic/files/*",
+];
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["puppeteer", "puppeteer-core", "@sparticuz/chromium"],

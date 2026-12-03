@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import puppeteer, { type Browser } from "puppeteer";
+import type { Browser } from "puppeteer-core";
 import type { ProposalDocument } from "@/features/proposals/document";
 import type { PdfRenderer } from "./renderer";
 import { renderProposalHtml } from "./proposal-template";
@@ -40,8 +40,9 @@ async function launchBrowser(): Promise<Browser> {
       executablePath: await chromium.executablePath(),
       headless: true,
     });
-    return browser as unknown as Browser;
+    return browser;
   }
+  const { default: puppeteer } = await import("puppeteer");
   return puppeteer.launch({ headless: true });
 }
 
