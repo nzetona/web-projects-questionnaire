@@ -1,6 +1,7 @@
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
 import { assertIsolatedDatabase } from "./isolation.ts";
+import { mysqlConnection } from "./mysql-connection.ts";
 import * as schema from "./schema.ts";
 
 function databaseUrl(): string {
@@ -10,7 +11,18 @@ function databaseUrl(): string {
   return url;
 }
 
-const pool = mysql.createPool(databaseUrl());
+const connection = mysqlConnection(databaseUrl());
+const pool = mysql.createPool({
+  host: connection.host,
+  port: connection.port,
+  user: connection.user,
+  password: connection.password,
+  database: connection.database,
+  ssl: connection.ssl,
+  connectionLimit: connection.connectionLimit,
+  enableKeepAlive: connection.enableKeepAlive,
+  waitForConnections: true,
+});
 
 export const db = drizzle(pool, { schema, mode: "default" });
 

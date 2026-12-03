@@ -4,6 +4,8 @@ import { loadQuestionnaireVersion } from "@/server/questionnaire/publish";
 import { requireActiveSession } from "@/server/auth/access";
 import { loadAccessibleProject } from "@/server/staff/project";
 
+export const maxDuration = 60;
+
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireActiveSession();
   if (!session) return Response.json({ error: "unauthorized" }, { status: 401 });

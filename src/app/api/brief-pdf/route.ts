@@ -1,6 +1,8 @@
 import { renderGrantedQuestionnaire } from "@/server/pdf/granted-brief";
 import { allowPublicRequest } from "@/server/questionnaire/public-limit";
 
+export const maxDuration = 60;
+
 export async function POST(request: Request) {
   const grant = request.headers.get("Questionnaire-Grant");
   if (!grant) return Response.json({ error: "missing_grant" }, { status: 400 });
