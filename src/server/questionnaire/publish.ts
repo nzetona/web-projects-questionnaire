@@ -130,8 +130,8 @@ export async function loadPublishedSource(client: SelectClient = db) {
   };
 }
 
-export async function loadQuestionnaireVersion(versionId: string) {
-  const [row] = await db
+export async function loadQuestionnaireVersion(versionId: string, client: SelectClient = db) {
+  const [row] = await client
     .select({ definition: questionnaireVersion.definition })
     .from(questionnaireVersion)
     .where(eq(questionnaireVersion.id, versionId))

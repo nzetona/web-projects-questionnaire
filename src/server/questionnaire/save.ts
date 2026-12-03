@@ -82,7 +82,7 @@ export async function saveAttempt(
       .limit(1);
     if (!row || asDate(row.expiresAt).getTime() <= Date.now()) return { kind: "unknown" };
 
-    const definition = await loadQuestionnaireVersion(row.versionId);
+    const definition = await loadQuestionnaireVersion(row.versionId, tx);
     if (!definition) return { kind: "unknown" };
     const selector = typeSelector(definition);
     const selectorId = selector?.id ?? "service";
