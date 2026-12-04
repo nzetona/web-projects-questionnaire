@@ -19,14 +19,14 @@ import {
   tryDuplicateStep,
 } from "../src/features/questionnaire/ownership.ts";
 import { questionnaireSeed } from "../src/features/questionnaire/seed.ts";
-import { adaptToV2, cloneService, projectToRuntime, validateQuestionnaireV2 } from "../src/features/questionnaire/v2.ts";
+import { cloneService, projectToRuntime, validateQuestionnaireV2 } from "../src/features/questionnaire/v2.ts";
 import { duplicateQuestion, referencingQuestions } from "../src/features/staff/questionnaire-edit.ts";
 
 const business = { service: "business", b_name: "Acme" };
 const ecommerce = { service: "ecommerce", e_name: "Shop" };
 
 function withSharedQuestion() {
-  const adapted = adaptToV2(questionnaireSeed);
+  const adapted = structuredClone(questionnaireSeed);
   const source = adapted.flows[0];
   const target = adapted.flows[1];
   if (!source || !target) throw new Error("expected both flows");
@@ -38,7 +38,7 @@ function withSharedQuestion() {
 
 describe("service-owned questionnaire conversion", () => {
   it("keeps the approved seed already service-owned without copying", () => {
-    const adapted = adaptToV2(questionnaireSeed);
+    const adapted = structuredClone(questionnaireSeed);
     expect(isServiceOwned(adapted)).toBe(true);
     const first = ensureServiceOwned(adapted);
     expect(first.changed).toBe(false);
@@ -82,7 +82,7 @@ describe("service-owned questionnaire conversion", () => {
   });
 
   it("copies a question and duplicates a step without changing the source", () => {
-    const adapted = adaptToV2(questionnaireSeed);
+    const adapted = structuredClone(questionnaireSeed);
     const flow = adapted.flows[0];
     const stepId = flow?.steps[0]?.stepId;
     const questionId = flow?.steps[0]?.questions[0]?.questionId;
@@ -109,7 +109,7 @@ describe("service-owned questionnaire conversion", () => {
   });
 
   it("batch copies multiple questions to a destination step", () => {
-    const adapted = adaptToV2(questionnaireSeed);
+    const adapted = structuredClone(questionnaireSeed);
     const flow = adapted.flows[0];
     const targetFlow = adapted.flows[1];
     if (!flow || !targetFlow) throw new Error("expected flows");
@@ -141,7 +141,7 @@ describe("service-owned questionnaire conversion", () => {
   });
 
   it("duplicates a service with remapped conditions and independent ids", () => {
-    const adapted = adaptToV2(questionnaireSeed);
+    const adapted = structuredClone(questionnaireSeed);
     const sourceStep = adapted.flows[0]?.steps[0];
     const first = sourceStep?.questions[0];
     const second = sourceStep?.questions[1];
@@ -156,7 +156,7 @@ describe("service-owned questionnaire conversion", () => {
   });
 
   it("blocks removal until dependencies are explicitly cleared", () => {
-    const adapted = adaptToV2(questionnaireSeed);
+    const adapted = structuredClone(questionnaireSeed);
     const flow = adapted.flows[0];
     const first = flow?.steps[0]?.questions[1]?.questionId;
     const second = flow?.steps[0]?.questions[2];
@@ -176,7 +176,7 @@ describe("service-owned questionnaire conversion", () => {
 
 describe("service removal and protected bindings", () => {
   it("removes a complete service atomically with its owned steps, questions, company binding, and rules while preserving shared fields and other services", () => {
-    const adapted = adaptToV2(questionnaireSeed);
+    const adapted = structuredClone(questionnaireSeed);
     adapted.estimateRules = [
       {
         id: "rule_ecom_1",
@@ -234,7 +234,7 @@ describe("service removal and protected bindings", () => {
   });
 
   it("blocks service removal until external visibility, notice, rule, and company-binding dependencies are acknowledged, then cleans them cleanly", () => {
-    const adapted = adaptToV2(questionnaireSeed);
+    const adapted = structuredClone(questionnaireSeed);
     // Add external visibility condition in shared terminal step mentioning ecommerce selector value
     const timelinePlacement = adapted.sharedLayout.terminal[0]?.questions[0];
     if (!timelinePlacement) throw new Error("expected timeline placement");
@@ -300,7 +300,7 @@ describe("service removal and protected bindings", () => {
   });
 
   it("blocks removing a service if it contains a shared system question, and keeps standalone company-name questions & steps protected until rebound", () => {
-    const adapted = adaptToV2(questionnaireSeed);
+    const adapted = structuredClone(questionnaireSeed);
 
     // 1) Standalone removal of b_name stays blocked with company_binding reason
     const bNameImpact = removalImpact(adapted, "b_name");
@@ -355,7 +355,7 @@ describe("service removal and protected bindings", () => {
 
 describe("notice condition remapping, dependency resolution, and validation", () => {
   it("remaps notice conditions (including self-references) during shared conversion, copy, batch copy, step duplication, service duplication, and question duplication", () => {
-    const adapted = adaptToV2(questionnaireSeed);
+    const adapted = structuredClone(questionnaireSeed);
     const bizFlow = adapted.flows.find((f) => f.serviceId === "business")!;
     const ecomFlow = adapted.flows.find((f) => f.serviceId === "ecommerce")!;
 
@@ -460,7 +460,7 @@ describe("notice condition remapping, dependency resolution, and validation", ()
     ).toBe(false);
 
     // C. Shared-content conversion (ensureServiceOwned) remaps notice.when to per-service copies
-    const shared = adaptToV2(questionnaireSeed);
+    const shared = structuredClone(questionnaireSeed);
     const sharedStep = shared.steps.find((s) => s.id === shared.flows[0]!.steps[1]!.stepId)!;
     const targetSharedFlow = shared.flows.find((f) => f.serviceId === "ecommerce")!;
     // Share b_branding (steps[1]: b_identity + b_style) between business and ecommerce
@@ -543,7 +543,7 @@ describe("notice condition remapping, dependency resolution, and validation", ()
   });
 
   it("requires explicit resolution for out-of-scope notice dependencies during copy and step duplication", () => {
-    const adapted = adaptToV2(questionnaireSeed);
+    const adapted = structuredClone(questionnaireSeed);
     const bProj = adapted.questions.find((q) => q.id === "b_project")!;
     const bContent = adapted.questions.find((q) => q.id === "b_content_help")!;
     const eProj = adapted.questions.find((q) => q.id === "e_project")!;
@@ -658,7 +658,7 @@ describe("notice condition remapping, dependency resolution, and validation", ()
   });
 
   it("validates notice conditions structurally and enforces removal dependency checks", () => {
-    const adapted = adaptToV2(questionnaireSeed);
+    const adapted = structuredClone(questionnaireSeed);
     const bProj = adapted.questions.find((q) => q.id === "b_project")!;
     const bContent = adapted.questions.find((q) => q.id === "b_content_help")!;
     const bOpt = bProj.options![0]!.value;

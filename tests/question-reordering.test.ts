@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  adaptToV2,
   findDependencyOrderViolation,
   projectToRuntime,
   questionDependencies,
@@ -10,7 +9,7 @@ import {
 import { questionnaireSeed } from "../src/features/questionnaire/seed.ts";
 
 describe("question reordering within service-owned steps", () => {
-  const base = adaptToV2(questionnaireSeed);
+  const base = structuredClone(questionnaireSeed);
   const service = base.services[0]!;
   const flow = base.flows.find((f) => f.serviceId === service.id)!;
   const step = flow.steps[0]!;

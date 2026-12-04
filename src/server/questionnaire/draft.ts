@@ -13,8 +13,6 @@ import type { QuestionnaireV2 } from "../../features/questionnaire/v2.ts";
 import { estimateRulesOf } from "../../features/questionnaire/rules.ts";
 import { ensureServiceOwned } from "../../features/questionnaire/ownership.ts";
 import {
-  adaptToV2,
-  isQuestionnaireV2,
   parseQuestionnaireV2,
   publishReadiness,
   validateQuestionnaireV2,
@@ -129,8 +127,7 @@ async function readDraftInTx(
   }
 
   const raw = jsonValue(row.definition);
-  const isLegacyV1 = !isQuestionnaireV2(raw);
-  const ownership = ensureServiceOwned(adaptToV2(raw));
+  const ownership = ensureServiceOwned(parseQuestionnaireV2(raw));
   const needsSlugHydration = ownership.definition.services.some((service) => service.slug === undefined);
 
   let hydratedDefinition = ownership.definition;
@@ -143,7 +140,7 @@ async function readDraftInTx(
     slugChanged = hydrated.changed;
   }
 
-  const converted = isLegacyV1 || ownership.changed || slugChanged;
+  const converted = ownership.changed || slugChanged;
   if (converted && options?.persistConversion !== false) {
     const nextRevision = row.revision + 1;
     const now = new Date();
@@ -218,7 +215,7 @@ export async function cloneQuestionnaireDraft(actor: DraftActor) {
         await ensureLiveSlugsRegisteredTx(tx);
         const published = await loadPublishedSource(tx);
         if (!published) return { kind: "not_found" as const };
-        const ownership = ensureServiceOwned(adaptToV2(published.definition));
+        const ownership = ensureServiceOwned(parseQuestionnaireV2(published.definition));
         const records = await listServiceSlugRecords(tx);
         const { definition } = hydrateMissingSlugsWithRecords(ownership.definition, records);
         const now = new Date();
@@ -273,7 +270,7 @@ export async function saveQuestionnaireDraft(actor: DraftActor, input: unknown, 
       if (!row) return { kind: "not_found" as const };
       if (row.revision !== revision) return { kind: "conflict" as const };
 
-      const owned = ensureServiceOwned(adaptToV2(input));
+      const owned = ensureServiceOwned(parseQuestionnaireV2(input));
       if (owned.definition.services.some((service) => service.slug === undefined)) {
         await ensureLiveSlugsRegisteredTx(tx);
       }
@@ -386,7 +383,7 @@ export async function restoreQuestionnaireDraft(
       const source = await loadVersionSource(versionId, tx);
       if (!source) return { kind: "not_found" as const };
 
-      const baseDefinition = ensureServiceOwned(adaptToV2(source.definition)).definition;
+      const baseDefinition = ensureServiceOwned(parseQuestionnaireV2(source.definition)).definition;
       const slugRecords = await listServiceSlugRecords(tx);
       const live = await loadPublishedSource(tx);
       const publishedLinks = await loadPublishedServiceLinksTx(tx);

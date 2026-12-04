@@ -21,7 +21,7 @@ import {
 } from "../src/features/questionnaire/evaluate";
 import { questionnaireProgressPercent } from "../src/features/questionnaire/progress";
 import { duplicateService } from "../src/features/questionnaire/ownership";
-import { questionnaireSeed } from "../src/features/questionnaire/seed";
+import { questionnaireSeed, runtimeSeed } from "../src/features/questionnaire/seed";
 import {
   assignMissingServiceSlugs,
   isValidServiceSlug,
@@ -30,7 +30,6 @@ import {
   slugifyServiceName,
 } from "../src/features/questionnaire/slugs";
 import {
-  adaptToV2,
   createQuestionId,
   projectToRuntime,
   validateQuestionnaireV2,
@@ -314,7 +313,7 @@ describe("service direct links and slugs", () => {
       slugifyServiceName("Business Website", ["business-website", "business-website-2"]),
     ).toBe("business-website-3");
 
-    const v2 = adaptToV2(questionnaireSeed);
+    const v2 = structuredClone(questionnaireSeed);
     const cloned = duplicateService(v2, "ecommerce", {
       reservedSlugs: ["copy-of-e-commerce-online-store"],
     });
@@ -1033,7 +1032,7 @@ describe("service direct links and slugs", () => {
 
   it("hides only the service selector and keeps opening-step questions, progress, scoped storage, and SEO config intact", async () => {
     // 1. Standard runtime without extra opening-step questions hides empty opening step on direct link
-    const lockedStd = questionnaireViewState(questionnaireSeed, {}, "business");
+    const lockedStd = questionnaireViewState(runtimeSeed, {}, "business");
     expect(lockedStd.flow).toBe("business");
     expect(lockedStd.steps.some((step) => step.flow === "first")).toBe(false);
     expect(lockedStd.steps[0]?.flow).toBe("business");
@@ -1050,7 +1049,7 @@ describe("service direct links and slugs", () => {
     ).toBe(0);
 
     // 2. When opening step has another required question, opening step remains visible with ONLY that extra question
-    const withExtraIntro = structuredClone(adaptToV2(questionnaireSeed));
+    const withExtraIntro = structuredClone(questionnaireSeed);
     withExtraIntro.questions.push({
       id: "intro_country",
       type: "short_text",
@@ -1112,7 +1111,7 @@ describe("service direct links and slugs", () => {
           secret: `sec-${nextIssueCount}-${serviceId ?? "general"}`,
           versionId: "ver-1",
           lockedServiceId: serviceId,
-          definition: questionnaireSeed,
+          definition: runtimeSeed,
         });
       }
       if (url === "/api/attempts/resume") {
@@ -1130,7 +1129,7 @@ describe("service direct links and slugs", () => {
         return Response.json({
           versionId: "ver-1",
           lockedServiceId: parsed.expectedServiceId ?? null,
-          definition: questionnaireSeed,
+          definition: runtimeSeed,
         });
       }
       return Response.json({}, { status: 404 });

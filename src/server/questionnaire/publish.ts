@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { desc, eq } from "drizzle-orm";
-import { validateDefinition } from "../../features/questionnaire/publish.ts";
 import { assignMissingServiceSlugs } from "../../features/questionnaire/slugs.ts";
 import type { Definition } from "../../features/questionnaire/types.ts";
-import { adaptToV2, isQuestionnaireV2, parseQuestionnaireV2, projectToRuntime, type QuestionnaireV2 } from "../../features/questionnaire/v2.ts";
+import { parseQuestionnaireV2, projectToRuntime, type QuestionnaireV2 } from "../../features/questionnaire/v2.ts";
 import { db } from "../db/index.ts";
 import { questionnairePublication, questionnaireVersion, user } from "../db/schema.ts";
 import { listServiceSlugRecords, syncPublishedServiceSlugs } from "./service-slugs.ts";
@@ -16,9 +15,7 @@ function jsonValue(value: unknown): unknown {
 }
 
 export function interpretStoredDefinition(value: unknown, options?: { includeInactive?: boolean }): Definition {
-  const parsed = jsonValue(value);
-  if (isQuestionnaireV2(parsed)) return projectToRuntime(parseQuestionnaireV2(parsed), options);
-  return validateDefinition(parsed);
+  return projectToRuntime(parseQuestionnaireV2(jsonValue(value)), options);
 }
 
 async function allocateNextVersionNumber(tx: TxClient) {
@@ -43,9 +40,9 @@ export async function publishValidatedInTx(
   label?: string,
   meta?: { publishedBy?: string; changeSummary?: string; basedOnVersionId?: string; restoredFromVersionId?: string },
 ) {
-  const adapted = adaptToV2(input);
+  const parsed = parseQuestionnaireV2(input);
   const existingSlugs = await listServiceSlugRecords(tx);
-  const serviceIds = new Set(adapted.services.map((service) => service.id));
+  const serviceIds = new Set(parsed.services.map((service) => service.id));
   const preferred = new Map<string, string>();
   const reserved = new Set<string>();
   for (const record of existingSlugs) {
@@ -56,8 +53,8 @@ export async function publishValidatedInTx(
     }
   }
   const source: QuestionnaireV2 = {
-    ...adapted,
-    services: assignMissingServiceSlugs(adapted.services, {
+    ...parsed,
+    services: assignMissingServiceSlugs(parsed.services, {
       preferredByServiceId: preferred,
       reserved,
     }),
@@ -126,7 +123,7 @@ export async function loadPublishedSource(client: SelectClient = db) {
   return {
     versionId: row.versionId,
     versionNumber: row.versionNumber,
-    definition: adaptToV2(jsonValue(row.definition)),
+    definition: parseQuestionnaireV2(jsonValue(row.definition)),
   };
 }
 
@@ -179,7 +176,7 @@ export async function listStoredQuestionnaireSources() {
   return rows.map((row) => ({
     id: row.id,
     versionNumber: row.versionNumber,
-    definition: adaptToV2(jsonValue(row.definition)),
+    definition: parseQuestionnaireV2(jsonValue(row.definition)),
   }));
 }
 
@@ -197,6 +194,6 @@ export async function loadVersionSource(versionId: string, client: SelectClient 
   return {
     id: row.id,
     versionNumber: row.versionNumber,
-    definition: adaptToV2(jsonValue(row.definition)),
+    definition: parseQuestionnaireV2(jsonValue(row.definition)),
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adaptToV2, earlierQuestionsInStep, findVisibilityConditionIssues, publishReadiness, type QuestionnaireV2 } from "../src/features/questionnaire/v2.ts";
+import { earlierQuestionsInStep, findVisibilityConditionIssues, publishReadiness, type QuestionnaireV2 } from "../src/features/questionnaire/v2.ts";
 import { questionnaireSeed } from "../src/features/questionnaire/seed.ts";
 
 function withInvalidVisibility(base: QuestionnaireV2): QuestionnaireV2 {
@@ -26,7 +26,7 @@ function withInvalidVisibility(base: QuestionnaireV2): QuestionnaireV2 {
 }
 
 describe("simplified question visibility conditions", () => {
-  const base = adaptToV2(questionnaireSeed);
+  const base = structuredClone(questionnaireSeed);
 
   it("identifies existing multi-parent and cross-step visibility conditions and reports actionable warnings", () => {
     const issues = findVisibilityConditionIssues(withInvalidVisibility(base), "en");

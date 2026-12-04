@@ -3,12 +3,12 @@ import {
   applicableAnswers,
   noticeVisible,
   questionIsVisible,
-  questionnaireSeed,
+  runtimeSeed,
   toggleMulti,
   validateAnswers,
 } from "../src/features/questionnaire";
 
-const definition = questionnaireSeed;
+const definition = runtimeSeed;
 
 function question(id: string) {
   const found = definition.questions.find((item) => item.id === id);
@@ -75,9 +75,9 @@ describe("confirmed questionnaire rules", () => {
 
   it("keeps wholesale questions on the business step for B2B only", () => {
     const b2b = { service: "ecommerce", e_customers: "b2b" };
-    expect(question("e_wholesale_registration").stepId).toBe("e_business");
-    expect(question("e_wholesale_prices").stepId).toBe("e_business");
-    expect(question("e_customers").stepId).toBe("e_business");
+    expect(question("e_wholesale_registration").stepId).toBe("e_business::ecommerce");
+    expect(question("e_wholesale_prices").stepId).toBe("e_business::ecommerce");
+    expect(question("e_customers").stepId).toBe("e_business::ecommerce");
     expect(questionIsVisible(definition, b2b, "e_wholesale_prices")).toBe(true);
     expect(questionIsVisible(definition, { service: "ecommerce", e_customers: "b2c" }, "e_wholesale_registration")).toBe(
       false,
