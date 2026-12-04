@@ -347,4 +347,64 @@ describe("account access", () => {
       expect(audit.events.some((event) => event.event === "deactivated" && event.targetName === "TEST owner staff")).toBe(true);
     }
   });
+
+  it("reports accepted and bounced invitation delivery statuses in listUsers", async () => {
+    loadLocalEnv();
+    const { db } = await import("../src/server/db");
+    const { emailJob } = await import("../src/server/db/schema");
+    const { createStaffAccount } = await import("../src/server/auth/staff");
+    const { inviteUser, listUsers } = await import("../src/server/auth/accounts");
+    const { recordEmailBounce, runEmailWorker } = await import("../src/server/email/outbox");
+
+    const admin = await createStaffAccount({
+      email: `delivery-admin-${randomUUID()}@example.com`,
+      name: "TEST delivery admin",
+      password: "test-password",
+      role: "admin",
+    });
+    userIds.push(admin.id);
+    const actor = { id: admin.id, role: "admin" as const };
+
+    const acceptedEmail = `delivery-accepted-${randomUUID()}@example.com`;
+    const bouncedEmail = `delivery-bounced-${randomUUID()}@example.com`;
+    recipients.push(acceptedEmail, bouncedEmail);
+
+    const acceptedInvite = await inviteUser(actor, { name: "TEST Delivery Accepted", email: acceptedEmail, role: "staff" }, "mailpit");
+    const bouncedInvite = await inviteUser(actor, { name: "TEST Delivery Bounced", email: bouncedEmail, role: "staff" }, "mailpit");
+    expect(acceptedInvite).toMatchObject({ kind: "ok", delivery: "queued" });
+    expect(bouncedInvite).toMatchObject({ kind: "ok", delivery: "queued" });
+    if (acceptedInvite.kind !== "ok" || bouncedInvite.kind !== "ok") return;
+    userIds.push(acceptedInvite.id, bouncedInvite.id);
+
+    const sent: OutboundMessage[] = [];
+    await runEmailWorker({
+      mode: "mailpit",
+      transport: sender(sent),
+      storage: { async put() {}, async read() { return null; }, async remove() {} },
+    });
+
+    const afterSend = await listUsers(actor);
+    expect(afterSend.kind).toBe("ok");
+    if (afterSend.kind === "ok") {
+      expect(afterSend.users.find((u) => u.id === acceptedInvite.id)?.invitationDelivery).toBe("accepted");
+      expect(afterSend.users.find((u) => u.id === bouncedInvite.id)?.invitationDelivery).toBe("accepted");
+    }
+
+    const [bouncedJob] = await db
+      .select({ id: emailJob.id })
+      .from(emailJob)
+      .where(eq(emailJob.recipient, bouncedEmail))
+      .limit(1);
+    expect(bouncedJob?.id).toBeTruthy();
+    if (!bouncedJob) return;
+
+    expect(await recordEmailBounce(bouncedJob.id)).toMatchObject({ kind: "ok" });
+
+    const afterBounce = await listUsers(actor);
+    expect(afterBounce.kind).toBe("ok");
+    if (afterBounce.kind === "ok") {
+      expect(afterBounce.users.find((u) => u.id === acceptedInvite.id)?.invitationDelivery).toBe("accepted");
+      expect(afterBounce.users.find((u) => u.id === bouncedInvite.id)?.invitationDelivery).toBe("bounced");
+    }
+  });
 });

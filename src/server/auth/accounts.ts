@@ -42,8 +42,9 @@ function emailAddress(value: string) {
 }
 
 function deliveryLabel(status?: string) {
-  if (status === "sent") return "accepted";
+  if (status === "accepted" || status === "sent") return "accepted";
   if (status === "queued" || status === "sending") return "queued";
+  if (status === "bounced") return "bounced";
   if (status === "failed") return "failed";
   return "disabled";
 }

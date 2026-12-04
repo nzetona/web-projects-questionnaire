@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,6 +37,7 @@ const copy = {
 } as const;
 
 export function SetupForm() {
+  const router = useRouter();
   const params = useSearchParams();
   const token = params.get("token") ?? "";
   const locale = params.get("locale") === "ar" ? "ar" : "en";
@@ -67,6 +68,7 @@ export function SetupForm() {
     }
     setDone(true);
     setMessage(text.success);
+    router.replace("/sign-in?activated=1");
   }
 
   return (

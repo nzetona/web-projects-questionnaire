@@ -138,6 +138,7 @@ export function UsersScreen({ actorId, users: initialUsers, events: initialEvent
   function deliveryText(value: string | null) {
     if (value === "queued") return t("deliveryQueued");
     if (value === "accepted") return t("deliveryAccepted");
+    if (value === "bounced") return t("deliveryBounced");
     if (value === "failed") return t("deliveryFailed");
     if (value === "disabled") return t("deliveryDisabled");
     return null;

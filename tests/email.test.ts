@@ -48,6 +48,8 @@ describe("proposal email", () => {
     expect(arabic.html).toContain('dir="rtl"');
     expect(arabic.html).toContain("عرض السعر");
     expect(arabic.html).toContain("مرحبًا أكمي،");
+    expect(english.html).not.toMatch(/<table\b[^>]*\balign="/i);
+    expect(arabic.html).not.toMatch(/<table\b[^>]*\balign="/i);
   });
 });
 
@@ -292,6 +294,9 @@ describe("resend transport, live outbox, webhooks, cron, and account templates",
     expect(inviteEn.html).toContain("Choose a password");
     expect(inviteEn.html).toContain("abc&lt;1&gt;&amp;locale=en");
     expect(inviteEn.html).not.toContain("abc<1>");
+    expect(inviteEn.html).toContain("If the button does not work, copy and paste this link into your browser:");
+    expect(inviteEn.html.match(/abc&lt;1&gt;&amp;locale=en/g)).toHaveLength(3);
+    expect(inviteEn.html).not.toMatch(/<table\b[^>]*\balign="/i);
 
     const inviteAr = renderAccountEmail({
       kind: "invitation",
@@ -300,6 +305,7 @@ describe("resend transport, live outbox, webhooks, cron, and account templates",
     });
     expect(inviteAr.html).toContain('dir="rtl"');
     expect(inviteAr.html).toContain("اختيار كلمة المرور");
+    expect(inviteAr.html).not.toMatch(/<table\b[^>]*\balign="/i);
 
     const changeEn = renderAccountEmail({
       kind: "email_change",
@@ -307,10 +313,12 @@ describe("resend transport, live outbox, webhooks, cron, and account templates",
       url: "https://example.com/confirm-email?token=tok456&locale=en",
     });
     expect(changeEn.html).toContain("Confirm email");
+    expect(changeEn.html).not.toMatch(/<table\b[^>]*\balign="/i);
 
     const noticeAr = renderAccountEmail({ kind: "email_notice", locale: "ar" });
     expect(noticeAr.html).toContain('dir="rtl"');
     expect(noticeAr.html).toContain("حالة الحساب");
+    expect(noticeAr.html).not.toMatch(/<table\b[^>]*\balign="/i);
   });
 
   it("sends idempotencyKey, tags, replyTo, and base64 PDF attachments via resendSender", async () => {

@@ -66,9 +66,9 @@ export function renderBrandedEmail(input: BrandedEmailInput): string {
 
   const calloutHtml = input.callout
     ? `
-                <table role="presentation" align="${align}" cellpadding="0" cellspacing="0" style="margin:0 0 24px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;">
                   <tr>
-                    <td bgcolor="#f7f7f5" style="background:#f7f7f5;border-radius:8px;padding:12px 16px;font-family:${font};">
+                    <td bgcolor="#f7f7f5" align="${align}" style="background:#f7f7f5;border-radius:8px;padding:14px 18px;font-family:${font};text-align:${align};">
                       <div style="font-size:12px;line-height:1.4;color:#595959;">${escapeHtml(input.callout.label)}</div>
                       <div style="margin-top:4px;font-size:16px;line-height:1.4;font-weight:600;color:#111111;">${escapeHtml(input.callout.value)}</div>
                     </td>
@@ -78,17 +78,29 @@ export function renderBrandedEmail(input: BrandedEmailInput): string {
 
   const actionHtml = input.action
     ? `
-                <table role="presentation" align="${align}" cellpadding="0" cellspacing="0" style="margin:0 0 20px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;">
                   <tr>
-                    <td bgcolor="#111111" style="background:#111111;border-radius:8px;">
-                      <a href="${escapeHtml(input.action.url)}" style="display:inline-block;padding:12px 22px;font-family:${font};font-size:15px;font-weight:600;line-height:1.4;color:#ffffff;text-decoration:none;">${escapeHtml(input.action.label)}</a>
+                    <td align="${align}" style="text-align:${align};">
+                      <table role="presentation" cellpadding="0" cellspacing="0">
+                        <tr>
+                          <td bgcolor="#111111" style="background:#111111;border-radius:8px;">
+                            <a href="${escapeHtml(input.action.url)}" style="display:inline-block;padding:12px 24px;font-family:${font};font-size:15px;font-weight:600;line-height:1.4;color:#ffffff;text-decoration:none;">${escapeHtml(input.action.label)}</a>
+                          </td>
+                        </tr>
+                      </table>
                     </td>
                   </tr>
                 </table>
-                <p style="margin:0 0 24px;font-size:13px;line-height:1.6;color:#595959;">
-                  ${escapeHtml(chrome.fallbackHint)}<br>
-                  <span style="word-break:break-all;color:#111111;">${escapeHtml(input.action.url)}</span>
-                </p>`
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;">
+                  <tr>
+                    <td bgcolor="#f7f7f5" align="${align}" style="background:#f7f7f5;border-radius:8px;padding:12px 16px;font-family:${font};font-size:13px;line-height:1.6;color:#595959;text-align:${align};">
+                      <div>${escapeHtml(chrome.fallbackHint)}</div>
+                      <div style="margin-top:4px;word-break:break-all;">
+                        <a href="${escapeHtml(input.action.url)}" style="color:#111111;text-decoration:underline;word-break:break-all;">${escapeHtml(input.action.url)}</a>
+                      </div>
+                    </td>
+                  </tr>
+                </table>`
     : "";
 
   const footnoteHtml = input.footnote
