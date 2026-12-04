@@ -32,10 +32,14 @@ describe("password recovery email", () => {
     const english = renderRecoveryEmail({ locale: "en", url: "https://example.com/reset?token=a<b>&locale=en" });
     const arabic = renderRecoveryEmail({ locale: "ar", url: "https://example.com/reset?token=token&locale=ar" });
     expect(english.subject).toBe("Reset your Effective password");
+    expect(english.html).toContain("effective-logo-light.png");
+    expect(english.html).toContain("https://effective.ae/");
+    expect(english.html).toContain("Choose a new password");
     expect(english.html).toContain("a&lt;b&gt;");
     expect(english.html).toContain("&amp;");
     expect(english.html).not.toContain("a<b>");
     expect(arabic.html).toContain('dir="rtl"');
+    expect(arabic.html).toContain("اختيار كلمة مرور جديدة");
     expect(arabic.subject).toBe("إعادة تعيين كلمة مرور إفكتيف");
   });
 });

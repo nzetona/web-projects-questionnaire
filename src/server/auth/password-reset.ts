@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import type { ResultSetHeader } from "mysql2";
 import { db } from "../db/index.ts";
 import { account, accountAudit, emailJob, session, user } from "../db/schema.ts";
-import { currentEmailMode, type EmailMode } from "../email/mode.ts";
+import { canQueueEmail, currentEmailMode, type EmailMode } from "../email/mode.ts";
 import { deliveryIsUncertain } from "../email/uncertain.ts";
 import { renderRecoveryEmail } from "../email/recovery-message.ts";
 import { validPassword } from "./password-policy.ts";
@@ -62,7 +62,7 @@ export async function queuePasswordReset(
   const language = locale === "ar" ? "ar" : locale === "en" ? "en" : null;
   if (!recipient || !language) return { kind: "invalid" as const };
   if (mode === "disabled") return { kind: "disabled" as const };
-  if (mode === "live") return { kind: "unavailable" as const };
+  if (!canQueueEmail(mode)) return { kind: "unavailable" as const };
   if (!(await allowAttempt(`reset:${recipient}`, 30, 15 * 60 * 1000))) return { kind: "ok" as const };
 
   const [found] = await db

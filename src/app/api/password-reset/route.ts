@@ -1,4 +1,5 @@
 import { queuePasswordReset } from "@/server/auth/password-reset";
+import { scheduleLiveEmailDrain } from "@/server/email/drain";
 import { readBoundedBody } from "@/server/http/bounded-body";
 
 const MAX_RESET_BYTES = 4_096;
@@ -19,5 +20,6 @@ export async function POST(request: Request) {
   if (result.kind === "invalid") return Response.json({ error: "invalid" }, { status: 422 });
   if (result.kind === "disabled") return Response.json({ error: "disabled" }, { status: 409 });
   if (result.kind === "unavailable") return Response.json({ error: "unavailable" }, { status: 409 });
+  scheduleLiveEmailDrain();
   return Response.json({ ok: true });
 }

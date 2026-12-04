@@ -1,10 +1,11 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildProposalDocument } from "../src/features/proposals/document";
+import { renderAccountEmail } from "../src/server/email/account-message";
 import { renderProposalEmail } from "../src/server/email/proposal-message";
-import type { MailSender, OutboundMessage } from "../src/server/email/transport";
+import { resendSender, type MailSender, type OutboundMessage, type ResendEmailClient } from "../src/server/email/transport";
 import type { ProposalStorage } from "../src/server/proposals/storage";
 
 function loadLocalEnv() {
@@ -251,5 +252,312 @@ describe("proposal outbox", () => {
     const bounced = await recordEmailBounce(queued.job.id);
     expect(bounced).toMatchObject({ kind: "ok", stage: "Proposal Sent" });
     expect(await db.select().from(emailJob).where(eq(emailJob.submissionId, submissionId))).toHaveLength(1);
+  });
+});
+
+function signWebhookPayload(secret: string, id: string, timestamp: string, payload: string) {
+  const key = Buffer.from(secret.replace(/^whsec_/, ""), "base64");
+  const digest = createHmac("sha256", key).update(`${id}.${timestamp}.${payload}`).digest("base64");
+  return `v1,${digest}`;
+}
+
+describe("resend transport, live outbox, webhooks, cron, and account templates", () => {
+  const userIds: string[] = [];
+  const submissionIds: string[] = [];
+
+  afterAll(async () => {
+    loadLocalEnv();
+    const { db } = await import("../src/server/db");
+    const { emailJob, proposalRevision, submission, user } = await import("../src/server/db/schema");
+    if (submissionIds.length > 0) {
+      await db.delete(emailJob).where(inArray(emailJob.submissionId, submissionIds));
+      await db.delete(proposalRevision).where(inArray(proposalRevision.submissionId, submissionIds));
+      await db.delete(submission).where(inArray(submission.id, submissionIds));
+    }
+    if (userIds.length > 0) {
+      await db.update(user).set({ status: "deactivated", deactivatedAt: new Date(), updatedAt: new Date() }).where(inArray(user.id, userIds));
+      await db.delete(user).where(inArray(user.id, userIds));
+    }
+  });
+
+  it("renders branded account emails in English and Arabic with escaped links", () => {
+    const inviteEn = renderAccountEmail({
+      kind: "invitation",
+      locale: "en",
+      url: "https://example.com/setup?token=abc<1>&locale=en",
+    });
+    expect(inviteEn.subject).toBe("Set up your Effective account");
+    expect(inviteEn.html).toContain("effective-logo-light.png");
+    expect(inviteEn.html).toContain("https://effective.ae/");
+    expect(inviteEn.html).toContain("Choose a password");
+    expect(inviteEn.html).toContain("abc&lt;1&gt;&amp;locale=en");
+    expect(inviteEn.html).not.toContain("abc<1>");
+
+    const inviteAr = renderAccountEmail({
+      kind: "invitation",
+      locale: "ar",
+      url: "https://example.com/setup?token=tok123&locale=ar",
+    });
+    expect(inviteAr.html).toContain('dir="rtl"');
+    expect(inviteAr.html).toContain("اختيار كلمة المرور");
+
+    const changeEn = renderAccountEmail({
+      kind: "email_change",
+      locale: "en",
+      url: "https://example.com/confirm-email?token=tok456&locale=en",
+    });
+    expect(changeEn.html).toContain("Confirm email");
+
+    const noticeAr = renderAccountEmail({ kind: "email_notice", locale: "ar" });
+    expect(noticeAr.html).toContain('dir="rtl"');
+    expect(noticeAr.html).toContain("حالة الحساب");
+  });
+
+  it("sends idempotencyKey, tags, replyTo, and base64 PDF attachments via resendSender", async () => {
+    const calls: { payload: unknown; options: unknown }[] = [];
+    const mockClient: ResendEmailClient = {
+      emails: {
+        async send(payload, options) {
+          calls.push({ payload, options });
+          return { data: { id: "re_msg_123" }, error: null, headers: null };
+        },
+      },
+    };
+    const sender = resendSender({
+      apiKey: "re_test_key",
+      from: "Effective <test@example.com>",
+      replyTo: "reply@example.com",
+      client: mockClient,
+    });
+    const pdf = Uint8Array.from([37, 80, 68, 70]);
+    await sender.send({
+      to: "client@example.com",
+      subject: "Proposal",
+      html: "<p>Hello</p>",
+      filename: "proposal-REF1.pdf",
+      pdf,
+      idempotencyKey: "dispatch-uuid-1",
+      jobId: "job-uuid-1",
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.payload).toEqual({
+      from: "Effective <test@example.com>",
+      to: ["client@example.com"],
+      replyTo: "reply@example.com",
+      subject: "Proposal",
+      html: "<p>Hello</p>",
+      attachments: [{ filename: "proposal-REF1.pdf", content: Buffer.from(pdf).toString("base64") }],
+      tags: [{ name: "job_id", value: "job-uuid-1" }],
+    });
+    expect(calls[0]?.options).toEqual({ idempotencyKey: "dispatch-uuid-1" });
+
+    const failingSender = resendSender({
+      apiKey: "re_test_key",
+      from: "Effective <test@example.com>",
+      client: {
+        emails: {
+          async send() {
+            return { data: null, error: { name: "validation_error", message: "Invalid sender", statusCode: 422 }, headers: null };
+          },
+        },
+      },
+    });
+    await expect(
+      failingSender.send({ to: "client@example.com", subject: "Hi", html: "<p>Hi</p>" }),
+    ).rejects.toThrow("Invalid sender");
+  });
+
+  it("queues and delivers live jobs with idempotencyKey, handles signed bounce webhooks idempotently, and guards cron", async () => {
+    loadLocalEnv();
+    const { db } = await import("../src/server/db");
+    const { emailJob, projectActivity, proposalRevision, questionnairePublication, submission, user } = await import(
+      "../src/server/db/schema"
+    );
+    const { queueProposalEmail, runEmailWorker } = await import("../src/server/email/outbox");
+    const { POST: resendWebhook } = await import("../src/app/api/webhooks/resend/route");
+    const { GET: cronEmailWorker } = await import("../src/app/api/cron/email-worker/route");
+
+    const [current] = await db
+      .select({ versionId: questionnairePublication.versionId })
+      .from(questionnairePublication)
+      .where(eq(questionnairePublication.id, "current"))
+      .limit(1);
+    if (!current) throw new Error("expected a published questionnaire");
+
+    const now = new Date();
+    const adminId = randomUUID();
+    const submissionId = randomUUID();
+    const revisionId = randomUUID();
+    userIds.push(adminId);
+    submissionIds.push(submissionId);
+    const reference = randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase();
+
+    await db.insert(user).values({
+      id: adminId,
+      name: "Live Email Admin",
+      email: `live-admin-${adminId}@example.com`,
+      emailVerified: true,
+      role: "admin",
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.insert(submission).values({
+      id: submissionId,
+      publicReference: reference,
+      versionId: current.versionId,
+      locale: "en",
+      serviceId: "business",
+      answers: { contact_email: "client-live@example.com", contact_name: "Ada", b_name: "Acme" },
+      stage: "Call Scheduled",
+      createdAt: now,
+    });
+    const document = buildProposalDocument({ locale: "en", clientName: "Acme", reference, lines: [] });
+    const storageKey = `${submissionId}/${revisionId}.pdf`;
+    const pdf = Uint8Array.from([37, 80, 68, 70, 45]);
+    await db.insert(proposalRevision).values({
+      id: revisionId,
+      submissionId,
+      revisionNumber: 1,
+      status: "approved",
+      snapshot: document,
+      storageKey,
+      submittedBy: adminId,
+      reviewedBy: adminId,
+      createdAt: now,
+      reviewedAt: now,
+    });
+
+    const prevKey = process.env.RESEND_API_KEY;
+    const prevFrom = process.env.EMAIL_FROM;
+    const prevWebhookSecret = process.env.RESEND_WEBHOOK_SECRET;
+    const prevCronSecret = process.env.CRON_SECRET;
+
+    try {
+      process.env.RESEND_API_KEY = "re_test_live";
+      process.env.EMAIL_FROM = "Effective <proposals@example.com>";
+
+      const queued = await queueProposalEmail({ id: adminId, role: "admin" }, submissionId, revisionId, "live");
+      expect(queued).toMatchObject({ kind: "ok", job: { status: "queued" } });
+      if (queued.kind !== "ok") return;
+
+      const sent: OutboundMessage[] = [];
+      const transport: MailSender = {
+        async send(message) {
+          sent.push(message);
+        },
+      };
+      const storage = memoryStorage(new Map([[storageKey, pdf]]));
+      const worked = await runEmailWorker({ mode: "live", transport, storage });
+      expect(worked).toEqual({ claimed: 1, accepted: 1, failed: 0 });
+      expect(sent[0]?.idempotencyKey).toBeTruthy();
+      expect(sent[0]?.jobId).toBe(queued.job.id);
+      expect(sent[0]?.pdf).toEqual(pdf);
+
+      delete process.env.RESEND_WEBHOOK_SECRET;
+      expect(
+        (
+          await resendWebhook(
+            new Request("http://localhost/api/webhooks/resend", { method: "POST", body: "{}" }),
+          )
+        ).status,
+      ).toBe(503);
+
+      const secret = `whsec_${Buffer.from("0123456789abcdef0123456789abcdef").toString("base64")}`;
+      process.env.RESEND_WEBHOOK_SECRET = secret;
+      const payload = JSON.stringify({
+        type: "email.bounced",
+        created_at: now.toISOString(),
+        data: {
+          created_at: now.toISOString(),
+          email_id: "re_msg_1",
+          message_id: "<msg@example.com>",
+          from: "Effective <proposals@example.com>",
+          to: ["client-live@example.com"],
+          subject: "Proposal for Acme",
+          tags: { job_id: queued.job.id },
+        },
+      });
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const msgId = `msg_${randomUUID()}`;
+
+      const badSigRes = await resendWebhook(
+        new Request("http://localhost/api/webhooks/resend", {
+          method: "POST",
+          headers: {
+            "svix-id": msgId,
+            "svix-timestamp": timestamp,
+            "svix-signature": "v1,invalid",
+          },
+          body: payload,
+        }),
+      );
+      expect(badSigRes.status).toBe(400);
+
+      const validSig = signWebhookPayload(secret, msgId, timestamp, payload);
+      const okRes = await resendWebhook(
+        new Request("http://localhost/api/webhooks/resend", {
+          method: "POST",
+          headers: {
+            "svix-id": msgId,
+            "svix-timestamp": timestamp,
+            "svix-signature": validSig,
+          },
+          body: payload,
+        }),
+      );
+      expect(okRes.status).toBe(200);
+
+      const dupRes = await resendWebhook(
+        new Request("http://localhost/api/webhooks/resend", {
+          method: "POST",
+          headers: {
+            "svix-id": msgId,
+            "svix-timestamp": timestamp,
+            "svix-signature": validSig,
+          },
+          body: payload,
+        }),
+      );
+      expect(dupRes.status).toBe(200);
+
+      const [bouncedJob] = await db.select().from(emailJob).where(eq(emailJob.id, queued.job.id)).limit(1);
+      expect(bouncedJob?.status).toBe("bounced");
+      const bounceActivities = await db
+        .select()
+        .from(projectActivity)
+        .where(and(eq(projectActivity.submissionId, submissionId), eq(projectActivity.kind, "email_bounced")));
+      expect(bounceActivities).toHaveLength(1);
+
+      delete process.env.CRON_SECRET;
+      expect((await cronEmailWorker(new Request("http://localhost/api/cron/email-worker"))).status).toBe(503);
+
+      process.env.CRON_SECRET = "cron-secret-123";
+      expect(
+        (
+          await cronEmailWorker(
+            new Request("http://localhost/api/cron/email-worker", {
+              headers: { authorization: "Bearer wrong" },
+            }),
+          )
+        ).status,
+      ).toBe(401);
+
+      const cronOk = await cronEmailWorker(
+        new Request("http://localhost/api/cron/email-worker", {
+          headers: { authorization: "Bearer cron-secret-123" },
+        }),
+      );
+      expect(cronOk.status).toBe(200);
+      expect(await cronOk.json()).toEqual({ claimed: 0, accepted: 0, failed: 0 });
+    } finally {
+      if (prevKey === undefined) delete process.env.RESEND_API_KEY;
+      else process.env.RESEND_API_KEY = prevKey;
+      if (prevFrom === undefined) delete process.env.EMAIL_FROM;
+      else process.env.EMAIL_FROM = prevFrom;
+      if (prevWebhookSecret === undefined) delete process.env.RESEND_WEBHOOK_SECRET;
+      else process.env.RESEND_WEBHOOK_SECRET = prevWebhookSecret;
+      if (prevCronSecret === undefined) delete process.env.CRON_SECRET;
+      else process.env.CRON_SECRET = prevCronSecret;
+    }
   });
 });

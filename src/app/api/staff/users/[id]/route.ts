@@ -12,6 +12,7 @@ import {
 } from "@/server/auth/accounts";
 import { requireActiveSession } from "@/server/auth/access";
 import { adminSendPasswordReset } from "@/server/auth/password-reset";
+import { scheduleLiveEmailDrain } from "@/server/email/drain";
 
 function actor(session: { user: { id: string; role: "admin" | "staff" } }) {
   return { id: session.user.id, role: session.user.role };
@@ -64,6 +65,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   else if (row.action === "sessions") result = await revokeUserSessions(current, id, password);
   else return Response.json({ error: "invalid" }, { status: 422 });
   if (result.kind !== "ok") return Response.json({ error: result.kind }, { status: statusFor(result.kind) });
+  if (result.delivery === "queued") scheduleLiveEmailDrain();
   return Response.json(
     { ok: true, delivery: result.delivery ?? null, ended: result.ended ?? false, status: result.status ?? null },
     { headers: { "Cache-Control": "private, no-store" } },

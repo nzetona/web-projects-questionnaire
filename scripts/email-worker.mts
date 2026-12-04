@@ -15,9 +15,9 @@ function loadLocalEnv() {
 
 loadLocalEnv();
 
-const { currentEmailMode } = await import("../src/server/email/mode.ts");
+const { currentEmailMode, isLiveEmailConfigured } = await import("../src/server/email/mode.ts");
 const { runEmailWorker } = await import("../src/server/email/outbox.ts");
-const { mailpitSender } = await import("../src/server/email/transport.ts");
+const { configuredSender } = await import("../src/server/email/transport.ts");
 const { proposalStorage } = await import("../src/server/proposals/storage.ts");
 const { closeDatabase } = await import("../src/server/db/index.ts");
 
@@ -25,10 +25,10 @@ try {
   const mode = currentEmailMode();
   if (mode === "disabled") {
     console.log("Email is disabled.");
-  } else if (mode === "live") {
-    console.log("Live email is unavailable.");
+  } else if (mode === "live" && !isLiveEmailConfigured()) {
+    console.log("Live email is not configured (set RESEND_API_KEY and EMAIL_FROM).");
   } else {
-    const result = await runEmailWorker({ transport: mailpitSender(), storage: proposalStorage() });
+    const result = await runEmailWorker({ mode, transport: configuredSender(mode), storage: proposalStorage() });
     console.log(`Accepted ${result.accepted}, failed ${result.failed}.`);
   }
 } catch (error) {
