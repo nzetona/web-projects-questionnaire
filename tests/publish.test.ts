@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PublishError, validateDefinition } from "../src/features/questionnaire/publish";
+import { PublishError } from "../src/features/questionnaire/publish";
 import { questionnaireSeed } from "../src/features/questionnaire/seed";
-import type { Definition } from "../src/features/questionnaire/types";
+import { parseQuestionnaireV2, type QuestionnaireV2 } from "../src/features/questionnaire/v2";
 
 function issuesOf(input: unknown): string[] {
   try {
-    validateDefinition(input);
+    parseQuestionnaireV2(input);
   } catch (error) {
     if (error instanceof PublishError) return error.issues;
     throw error;
@@ -15,20 +15,41 @@ function issuesOf(input: unknown): string[] {
   return [];
 }
 
-function draft(): Definition {
+function draft(): QuestionnaireV2 {
   return {
+    schemaVersion: 2,
     id: "draft",
+    serviceLabel: { en: "Service", ar: "الخدمة" },
+    services: [
+      {
+        id: "business",
+        slug: "business",
+        label: { en: "Business", ar: "شركة" },
+        description: { en: "Business", ar: "شركة" },
+        active: true,
+        order: 0,
+      },
+      {
+        id: "ecommerce",
+        slug: "ecommerce",
+        label: { en: "Store", ar: "متجر" },
+        description: { en: "Store", ar: "متجر" },
+        active: true,
+        order: 1,
+      },
+    ],
     steps: [
-      { id: "start", title: { en: "Start", ar: "البداية" }, flow: "first" },
-      { id: "end", title: { en: "End", ar: "النهاية" }, flow: "last" },
+      { id: "start", title: { en: "Start", ar: "البداية" }, role: "initial", system: "service" },
+      { id: "biz_step", title: { en: "Company", ar: "الشركة" }, role: "middle" },
+      { id: "shop_step", title: { en: "Store", ar: "المتجر" }, role: "middle" },
+      { id: "timeline", title: { en: "Timeline", ar: "الجدول الزمني" }, role: "terminal", system: "timeline" },
+      { id: "contact", title: { en: "Contact", ar: "التواصل" }, role: "terminal", system: "contact" },
     ],
     questions: [
       {
         id: "service",
-        stepId: "start",
         type: "single_choice",
         required: true,
-        visibleWhen: { op: "always" },
         label: { en: "Type", ar: "النوع" },
         options: [
           { value: "business", label: { en: "Business", ar: "شركة" } },
@@ -36,33 +57,85 @@ function draft(): Definition {
         ],
       },
       {
-        id: "contact_name",
-        stepId: "end",
+        id: "b_name",
         type: "short_text",
         required: true,
-        visibleWhen: { op: "eq", field: "service", value: "business" },
+        label: { en: "Company", ar: "الشركة" },
+      },
+      {
+        id: "e_name",
+        type: "short_text",
+        required: true,
+        label: { en: "Store", ar: "المتجر" },
+      },
+      {
+        id: "launch_timeline",
+        type: "single_choice",
+        required: false,
+        label: { en: "Timeline", ar: "الجدول" },
+        options: [{ value: "flexible", label: { en: "Flexible", ar: "مرن" } }],
+      },
+      {
+        id: "contact_name",
+        type: "short_text",
+        required: true,
         label: { en: "Name", ar: "الاسم" },
       },
+      {
+        id: "contact_email",
+        type: "email",
+        required: true,
+        label: { en: "Email", ar: "البريد" },
+      },
     ],
+    sharedLayout: {
+      initial: [{ stepId: "start", questions: [{ questionId: "service", visibleWhen: { op: "always" } }] }],
+      terminal: [
+        { stepId: "timeline", questions: [{ questionId: "launch_timeline", visibleWhen: { op: "always" } }] },
+        {
+          stepId: "contact",
+          questions: [
+            { questionId: "contact_name", visibleWhen: { op: "always" } },
+            { questionId: "contact_email", visibleWhen: { op: "always" } },
+          ],
+        },
+      ],
+    },
+    flows: [
+      {
+        serviceId: "business",
+        steps: [{ stepId: "biz_step", questions: [{ questionId: "b_name", visibleWhen: { op: "always" } }] }],
+      },
+      {
+        serviceId: "ecommerce",
+        steps: [{ stepId: "shop_step", questions: [{ questionId: "e_name", visibleWhen: { op: "always" } }] }],
+      },
+    ],
+    systemBindings: {
+      serviceQuestionId: "service",
+      contactNameQuestionId: "contact_name",
+      contactEmailQuestionId: "contact_email",
+      companyNameQuestionId: { business: "b_name", ecommerce: "e_name" },
+    },
   };
 }
 
 describe("publisher rules", () => {
   it("accepts the questionnaire fixture", () => {
-    expect(validateDefinition(questionnaireSeed).id).toBe("fixture-v1");
+    expect(parseQuestionnaireV2(questionnaireSeed).id).toBe("effective-v2");
   });
 
   it("rejects colliding step, question, and option ids", () => {
     const steps = draft();
-    steps.steps.push({ ...steps.steps[0] });
+    steps.steps.push({ ...steps.steps[0]! });
     expect(issuesOf(steps)).toContain('Duplicate step id "start"');
 
     const questions = draft();
-    questions.questions.push({ ...questions.questions[0] });
+    questions.questions.push({ ...questions.questions[0]! });
     expect(issuesOf(questions)).toContain('Duplicate question id "service"');
 
     const options = draft();
-    options.questions[0].options?.push({
+    options.questions[0]!.options?.push({
       value: "business",
       label: { en: "Again", ar: "مرة أخرى" },
     });
@@ -71,22 +144,20 @@ describe("publisher rules", () => {
 
   it("rejects a missing translation", () => {
     const definition = draft();
-    definition.questions[0].label.ar = " ";
-    expect(issuesOf(definition).some((issue) => issue.includes("Missing Arabic translation"))).toBe(
-      true,
-    );
+    definition.questions[0]!.label.ar = " ";
+    expect(issuesOf(definition)).toContain('Question "service" is missing a translation');
   });
 
   it("rejects a circular visibility rule and a later-question dependency", () => {
     const circular = draft();
-    circular.questions[0].visibleWhen = { op: "eq", field: "contact_name", value: "Ada" };
-    circular.questions[1].visibleWhen = { op: "eq", field: "service", value: "business" };
-    expect(issuesOf(circular).some((issue) => issue.startsWith("Circular rule among"))).toBe(true);
+    circular.sharedLayout.initial[0]!.questions[0]!.visibleWhen = { op: "eq", field: "contact_name", value: "Ada" };
+    circular.sharedLayout.terminal[1]!.questions[0]!.visibleWhen = { op: "eq", field: "service", value: "business" };
+    expect(issuesOf(circular).some((issue) => issue.includes("not earlier in"))).toBe(true);
 
     const forward = draft();
-    forward.questions[0].visibleWhen = { op: "eq", field: "contact_name", value: "Ada" };
+    forward.sharedLayout.initial[0]!.questions[0]!.visibleWhen = { op: "eq", field: "contact_name", value: "Ada" };
     expect(issuesOf(forward)).toContain(
-      'Question "service" visibility depends on "contact_name", which is not an earlier question',
+      'Question "service" depends on "contact_name", which is not earlier in "shared"',
     );
   });
 });

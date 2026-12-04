@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import { desc, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { questionnaireSeed } from "../src/features/questionnaire/seed";
-import type { Definition } from "../src/features/questionnaire/types";
-import { adaptToV2 } from "../src/features/questionnaire/v2";
+import type { QuestionnaireV2 } from "../src/features/questionnaire/v2";
 
 let mockedSession: {
   user: { id: string; role: "admin" | "staff"; name: string; email: string };
@@ -154,7 +153,7 @@ describe("draft conversion idempotency, publish/discard concurrency, and route c
     }
   });
 
-  it("converts legacy v1 and shared-content v2 drafts atomically once, persists identical IDs across concurrent reads, and rejects pre-conversion revisions", async () => {
+  it("converts shared-content v2 drafts atomically once, persists identical IDs across concurrent reads, and rejects pre-conversion revisions", async () => {
     const { db } = await import("../src/server/db");
     const { questionnaireDraft } = await import("../src/server/db/schema");
     const {
@@ -164,47 +163,9 @@ describe("draft conversion idempotency, publish/discard concurrency, and route c
       saveQuestionnaireDraft,
     } = await import("../src/server/questionnaire/draft");
 
-    // 1) Legacy v1 draft stored at revision 1
+    // Concurrent shared-content v2 conversion on revision 5 -> converges atomically to revision 6
     await db.delete(questionnaireDraft).where(eq(questionnaireDraft.id, "current"));
-    const legacyV1: Definition = structuredClone(questionnaireSeed);
-    await db.insert(questionnaireDraft).values({
-      id: "current",
-      definition: legacyV1,
-      revision: 1,
-      baseVersionId: previousPublicationVersionId,
-      restoredFromVersionId: null,
-      updatedBy: adminId,
-      updatedAt: new Date(),
-    });
-
-    const firstRead = await loadQuestionnaireDraft(admin);
-    expect(firstRead.kind).toBe("ok");
-    if (firstRead.kind !== "ok") return;
-    expect(firstRead.draft.revision).toBe(2);
-    expect(firstRead.draft.definition.schemaVersion).toBe(2);
-
-    // Pre-conversion revision (1) is now stale and must return conflict on save/publish/discard
-    expect(await saveQuestionnaireDraft(admin, firstRead.draft.definition, 1)).toEqual({
-      kind: "conflict",
-    });
-    expect(await publishQuestionnaireDraft(admin, "stale", 1)).toEqual({
-      kind: "conflict",
-    });
-    expect(await discardQuestionnaireDraft(admin, 1)).toEqual({
-      kind: "conflict",
-    });
-
-    // Repeated reads return exact same IDs and revision 2
-    const secondRead = await loadQuestionnaireDraft(admin);
-    expect(secondRead.kind).toBe("ok");
-    if (secondRead.kind === "ok") {
-      expect(secondRead.draft.revision).toBe(2);
-      expect(secondRead.draft.definition).toEqual(firstRead.draft.definition);
-    }
-
-    // 2) Concurrent shared-content v2 conversion on revision 5 -> converges atomically to revision 6
-    await db.delete(questionnaireDraft).where(eq(questionnaireDraft.id, "current"));
-    const sharedV2 = adaptToV2(questionnaireSeed);
+    const sharedV2 = structuredClone(questionnaireSeed);
     const bizStep2 = sharedV2.flows.find((f) => f.serviceId === "business")!.steps[1]!;
     const bAud = sharedV2.questions.find((q) => q.id === "b_audience")!;
     bAud.notice = {
@@ -232,6 +193,17 @@ describe("draft conversion idempotency, publish/discard concurrency, and route c
     const firstConcurrent = concurrent[0];
     if (firstConcurrent?.kind !== "ok") return;
     expect(firstConcurrent.draft.revision).toBe(6);
+
+    // Pre-conversion revision (5) is now stale and must return conflict on save/publish/discard
+    expect(await saveQuestionnaireDraft(admin, firstConcurrent.draft.definition, 5)).toEqual({
+      kind: "conflict",
+    });
+    expect(await publishQuestionnaireDraft(admin, "stale", 5)).toEqual({
+      kind: "conflict",
+    });
+    expect(await discardQuestionnaireDraft(admin, 5)).toEqual({
+      kind: "conflict",
+    });
 
     for (const res of concurrent) {
       if (res.kind !== "ok") continue;
@@ -291,7 +263,7 @@ describe("draft conversion idempotency, publish/discard concurrency, and route c
       .limit(1);
 
     const histVersionId = randomUUID();
-    const sharedHistorical = adaptToV2(questionnaireSeed);
+    const sharedHistorical = structuredClone(questionnaireSeed);
     sharedHistorical.flows
       .find((f) => f.serviceId === "ecommerce")!
       .steps.push(structuredClone(sharedHistorical.flows.find((f) => f.serviceId === "business")!.steps[1]!));
@@ -573,7 +545,7 @@ describe("draft conversion idempotency, publish/discard concurrency, and route c
     const getRes = await GET();
     expect(getRes.status).toBe(200);
     const getBody = (await getRes.json()) as {
-      draft: { revision: number; definition: ReturnType<typeof adaptToV2> };
+      draft: { revision: number; definition: QuestionnaireV2 };
     };
     const rev = getBody.draft.revision;
 

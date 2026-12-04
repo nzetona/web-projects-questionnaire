@@ -1,4 +1,4 @@
-export { questionnaireSeed } from "./seed";
+export { questionnaireSeed, runtimeSeed } from "./seed";
 export {
   applicableAnswers,
   applicableQuestions,

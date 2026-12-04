@@ -1,5 +1,5 @@
 import { eq, inArray } from "drizzle-orm";
-import { PublishError, validateDefinition } from "../../features/questionnaire/publish.ts";
+import { PublishError } from "../../features/questionnaire/publish.ts";
 import {
   isValidServiceSlug,
   resolvedServiceSlugMap,
@@ -9,9 +9,7 @@ import {
 } from "../../features/questionnaire/slugs.ts";
 import type { Definition } from "../../features/questionnaire/types.ts";
 import {
-  adaptToV2,
   defaultServiceLabel,
-  isQuestionnaireV2,
   parseQuestionnaireV2,
   projectToRuntime,
   type QuestionnaireV2,
@@ -53,9 +51,7 @@ function jsonValue(value: unknown): unknown {
 }
 
 function runtimeFromStored(value: unknown): Definition {
-  const parsed = jsonValue(value);
-  if (isQuestionnaireV2(parsed)) return projectToRuntime(parseQuestionnaireV2(parsed));
-  return validateDefinition(parsed);
+  return projectToRuntime(parseQuestionnaireV2(jsonValue(value)));
 }
 
 type TxClient = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -143,7 +139,7 @@ export async function syncPublishedServiceSlugs(
 export async function ensureLiveSlugsRegisteredTx(tx: TxClient): Promise<void> {
   const quickPub = await readCurrentPublicationRow(tx);
   if (!quickPub) return;
-  const quickV2 = adaptToV2(jsonValue(quickPub.definition));
+  const quickV2 = parseQuestionnaireV2(jsonValue(quickPub.definition));
   const quickSlugs = await listServiceSlugRecords(tx);
   const quickCurrent = new Set(quickSlugs.filter((entry) => entry.isCurrent).map((entry) => entry.serviceId));
   if (!quickV2.services.some((service) => !quickCurrent.has(service.id))) {
@@ -165,7 +161,7 @@ export async function ensureLiveSlugsRegisteredTx(tx: TxClient): Promise<void> {
     .limit(1);
   if (!lockedVersion) return;
 
-  const lockedV2 = adaptToV2(jsonValue(lockedVersion.definition));
+  const lockedV2 = parseQuestionnaireV2(jsonValue(lockedVersion.definition));
   const lockedSlugs = await tx.select().from(serviceSlug).for("update");
   const lockedCurrent = new Set<string>();
   const lockedTakenByOther = new Map<string, string>();
@@ -219,7 +215,7 @@ export async function ensureLiveSlugsRegisteredTx(tx: TxClient): Promise<void> {
 export async function ensureLiveSlugsRegistered(): Promise<void> {
   const row = await readCurrentPublicationRow();
   if (!row) return;
-  const v2 = adaptToV2(jsonValue(row.definition));
+  const v2 = parseQuestionnaireV2(jsonValue(row.definition));
   const currentRows = await listServiceSlugRecords();
   const currentByService = new Set(currentRows.filter((entry) => entry.isCurrent).map((entry) => entry.serviceId));
 
@@ -276,7 +272,7 @@ export async function resolvePublicServiceSlug(rawSlug: string): Promise<PublicS
   if (!row) return { kind: "unavailable" };
 
   const stored = jsonValue(row.definition);
-  const v2 = adaptToV2(stored);
+  const v2 = parseQuestionnaireV2(stored);
   const slugRows = await listServiceSlugRecords();
   const preferred = new Map<string, string>();
   const matched = slugRows.find((entry) => entry.slug === rawSlug);
@@ -330,7 +326,7 @@ export async function loadPublishedServiceLinksTx(client: SelectClient): Promise
     };
   }
 
-  const v2 = adaptToV2(jsonValue(row.definition));
+  const v2 = parseQuestionnaireV2(jsonValue(row.definition));
   const slugRows = await listServiceSlugRecords(client);
   const preferred = new Map<string, string>();
   for (const entry of slugRows) {

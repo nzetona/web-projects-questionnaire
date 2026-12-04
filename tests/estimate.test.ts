@@ -496,16 +496,16 @@ describe("saved estimate lines", () => {
 
     // Cross-service billable questions are rejected while same-service billable questions succeed.
     const { questionnaireSeed } = await import("../src/features/questionnaire/seed");
-    const { adaptToV2, chargeableQuestionIds } = await import("../src/features/questionnaire/v2");
+    const { chargeableQuestionIds } = await import("../src/features/questionnaire/v2");
     expect(chargeableQuestionIds("{not-json")).toEqual(new Set());
     expect(
       chargeableQuestionIds({
-        ...questionnaireSeed,
+        ...structuredClone(questionnaireSeed),
         estimateRules: [{ id: "r1", serviceId: "business", questionId: "b_pages", operator: "answered", optionIds: [], value: null, catalogItemId: "c1", enabled: true }],
       }),
     ).toEqual(new Set(["b_pages"]));
 
-    const v2Seed = adaptToV2(questionnaireSeed);
+    const v2Seed = structuredClone(questionnaireSeed);
     const scopedVersionId = randomUUID();
     versionIds.push(scopedVersionId);
     await db.insert(questionnaireVersion).values({

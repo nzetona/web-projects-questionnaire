@@ -1,6 +1,6 @@
 import { customAlphabet } from "nanoid";
 import { structuralRuleIssues, type EstimateRule } from "../estimates/suggest.ts";
-import { PublishError, validateDefinition } from "./publish.ts";
+import { PublishError } from "./publish.ts";
 import { isValidServiceSlug, slugifyServiceName } from "./slugs.ts";
 
 export { estimateRulesOf, isQuestionActive, isQuestionEligibleForRules, rulesReferencingQuestion } from "./rules.ts";
@@ -98,89 +98,6 @@ function localized(value: unknown): Localized | null {
 
 function blank(text: Localized | undefined): boolean {
   return !text || text.en.trim() === "" || text.ar.trim() === "";
-}
-
-export function adaptToV2(input: unknown): QuestionnaireV2 {
-  if (isQuestionnaireV2(input)) return parseQuestionnaireV2(input);
-  return legacyToV2(validateDefinition(input));
-}
-
-function legacyToV2(legacy: Definition): QuestionnaireV2 {
-  const opening = legacy.steps.find((step) => step.flow === "first");
-  const selector =
-    legacy.questions.find((question) => question.id === "service") ??
-    legacy.questions.find(
-      (question) =>
-        question.stepId === opening?.id &&
-        (question.type === "single_choice" || question.type === "single_choice_cards"),
-    );
-  const discovered = new Set(legacy.steps.map((step) => step.flow).filter((flow) => flow !== "first" && flow !== "last"));
-  const fromOptions = (selector?.options ?? []).filter((option) => discovered.has(option.value));
-  const usedSlugs = new Set<string>();
-  const services: ServiceDefinition[] = (fromOptions.length > 0 ? fromOptions : [...discovered].map((id) => ({
-    value: id,
-    label: { en: id, ar: id },
-  }))).map((option, index) => {
-    const slug = slugifyServiceName(option.label.en, usedSlugs);
-    usedSlugs.add(slug);
-    return {
-      id: option.value,
-      slug,
-      label: option.label,
-      description: option.label,
-      active: true,
-      order: index,
-    };
-  });
-
-  const steps: StepDefinition[] = legacy.steps.map((step) => ({
-    id: step.id,
-    title: step.title,
-    role: step.flow === "first" ? "initial" : step.flow === "last" ? "terminal" : "middle",
-    ...(step.flow === "first" ? { system: "service" as const } : {}),
-    ...(step.id === "timeline" ? { system: "timeline" as const } : {}),
-    ...(step.id === "contact" ? { system: "contact" as const } : {}),
-  }));
-
-  const buckets = new Map<string, QuestionPlacement[]>();
-  for (const step of legacy.steps) buckets.set(step.id, []);
-  for (const question of legacy.questions) {
-    buckets.get(question.stepId)?.push({ questionId: question.id, visibleWhen: question.visibleWhen });
-  }
-  const placementFor = (stepId: string): StepPlacement => ({ stepId, questions: buckets.get(stepId) ?? [] });
-
-  const questions: QuestionDefinition[] = legacy.questions.map((question) => {
-    const content = { ...question } as Partial<Question>;
-    delete content.stepId;
-    delete content.visibleWhen;
-    return content as QuestionDefinition;
-  });
-
-  return {
-    schemaVersion: 2,
-    id: legacy.id,
-    serviceLabel: opening && !blank(opening.title) ? opening.title : defaultServiceLabel,
-    services,
-    questions,
-    steps,
-    sharedLayout: {
-      initial: legacy.steps.filter((step) => step.flow === "first").map((step) => placementFor(step.id)),
-      terminal: legacy.steps.filter((step) => step.flow === "last").map((step) => placementFor(step.id)),
-    },
-    flows: services.map((type) => ({
-      serviceId: type.id,
-      steps: legacy.steps.filter((step) => step.flow === type.id).map((step) => placementFor(step.id)),
-    })),
-    systemBindings: {
-      serviceQuestionId: selector?.id ?? "service",
-      contactNameQuestionId: "contact_name",
-      contactEmailQuestionId: "contact_email",
-      companyNameQuestionId: {
-        ...(legacy.questions.some((question) => question.id === "b_name") ? { business: "b_name" } : {}),
-        ...(legacy.questions.some((question) => question.id === "e_name") ? { ecommerce: "e_name" } : {}),
-      },
-    },
-  };
 }
 
 const questionTypes = new Set<QuestionType>([
@@ -614,6 +531,15 @@ export function validateQuestionnaireV2(input: unknown): string[] {
     if (!readQuestion(question)) issues.push(`Question "${question.id}" is incomplete`);
     if (blank(question.label)) issues.push(`Question "${question.id}" is missing a translation`);
     if (question.help && blank(question.help)) issues.push(`Question "${question.id}" help is missing a translation`);
+    if (question.options) {
+      const optionValues = new Set<string>();
+      for (const option of question.options) {
+        if (optionValues.has(option.value)) {
+          issues.push(`Duplicate option "${option.value}" on question "${question.id}"`);
+        }
+        optionValues.add(option.value);
+      }
+    }
   }
   for (const step of definition.steps) {
     if (blank(step.title)) issues.push(`Step "${step.id}" is missing a translation`);
@@ -896,15 +822,9 @@ export function chargeableQuestionIds(value: unknown): Set<string> {
       return new Set();
     }
   }
-  if (isQuestionnaireV2(parsed)) {
-    return new Set(
-      parsed.questions.filter((question) => isQuestionEligibleForRules(question, parsed)).map((question) => question.id),
-    );
-  }
-  if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { questions?: unknown }).questions)) return new Set();
-  const legacy = parsed as Definition & { estimateRules?: EstimateRule[] };
+  if (!isQuestionnaireV2(parsed)) return new Set();
   return new Set(
-    legacy.questions.filter((question) => isQuestionEligibleForRules(question, legacy)).map((question) => question.id),
+    parsed.questions.filter((question) => isQuestionEligibleForRules(question, parsed)).map((question) => question.id),
   );
 }
 
@@ -1064,7 +984,14 @@ export function briefFields(definition: unknown, answers: Record<string, unknown
 }
 
 export function answerBindings(value: unknown) {
-  const parsed = typeof value === "string" ? JSON.parse(value) : value;
+  let parsed: unknown = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      parsed = null;
+    }
+  }
   if (isQuestionnaireV2(parsed)) return parsed.systemBindings;
   return {
     serviceQuestionId: "service",

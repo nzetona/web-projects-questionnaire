@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { questionnaireSeed } from "../src/features/questionnaire/seed";
+import { runtimeSeed } from "../src/features/questionnaire/seed";
 import { validateAnswers } from "../src/features/questionnaire/validate";
 
 function loadLocalEnv() {
@@ -59,7 +59,7 @@ describe("saving a brief", () => {
 
   it("saves one brief, repeats the same receipt, and leaves an invalid attempt unused", async () => {
     loadLocalEnv();
-    expect(validateAnswers(questionnaireSeed, ecommerce)).toEqual([]);
+    expect(validateAnswers(runtimeSeed, ecommerce)).toEqual([]);
     const { attemptSecretHash, issueCurrentAttempt } = await import("../src/server/questionnaire/attempt");
     const { loadGrantedBrief, saveAttempt } = await import("../src/server/questionnaire/save");
     const { db } = await import("../src/server/db");

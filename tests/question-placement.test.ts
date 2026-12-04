@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { adaptToV2 } from "../src/features/questionnaire/v2.ts";
 import { questionnaireSeed } from "../src/features/questionnaire/seed.ts";
 import { blankQuestion, writePlacements } from "../src/features/staff/questionnaire-edit.ts";
 import { questionIssues } from "../src/features/staff/questionnaire-dialog.tsx";
@@ -14,7 +13,7 @@ const t = ((key: string, _values?: Record<string, string | number>) => {
 }) as unknown as ReturnType<typeof import("next-intl").useTranslations>;
 
 describe("question placement and creation workflow", () => {
-  const definition = adaptToV2(questionnaireSeed);
+  const definition = structuredClone(questionnaireSeed);
   const businessService = definition.services[0]!;
   const businessFlow = definition.flows.find((f) => f.serviceId === businessService.id)!;
   const businessStep = businessFlow.steps[0]!;

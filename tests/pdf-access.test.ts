@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq, inArray, like } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { questionnaireSeed } from "../src/features/questionnaire/seed";
+import { runtimeSeed } from "../src/features/questionnaire/seed";
 import { boundedPreviewAnswers } from "../src/server/pdf/preview-input";
 import { POST as previewPdf } from "../src/app/api/questionnaire-pdf/route";
 
@@ -37,8 +37,8 @@ describe("questionnaire PDF access", () => {
       }),
     );
     expect(oversized.status).toBe(413);
-    expect(boundedPreviewAnswers(questionnaireSeed, { service: 12 })).toBeNull();
-    expect(boundedPreviewAnswers(questionnaireSeed, { service: "business" })?.service).toBe("business");
+    expect(boundedPreviewAnswers(runtimeSeed, { service: 12 })).toBeNull();
+    expect(boundedPreviewAnswers(runtimeSeed, { service: "business" })?.service).toBe("business");
   });
 
   it("throttles public PDF requests and keeps the brief after a renderer failure", async () => {

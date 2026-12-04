@@ -1,6 +1,5 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adaptToV2 } from "../src/features/questionnaire/v2.ts";
 import { questionnaireSeed } from "../src/features/questionnaire/seed.ts";
 import {
   applyServiceDetailsToDefinition,
@@ -47,7 +46,7 @@ describe("service details state and direct commit", () => {
   });
 
   it("tracks dirty state across all Service Details fields and validates slugs cleanly", () => {
-    const v2 = adaptToV2(questionnaireSeed);
+    const v2 = structuredClone(questionnaireSeed);
     const biz = v2.services.find((s) => s.id === "business")!;
     const cleanInput: ServiceDetailsInput = {
       label: { ...biz.label },
@@ -280,7 +279,7 @@ describe("service details state and direct commit", () => {
   });
 
   it("validates notice conditions inside editor questionIssues helper", () => {
-    const v2 = adaptToV2(questionnaireSeed);
+    const v2 = structuredClone(questionnaireSeed);
     const bizFlow = v2.flows.find((f) => f.serviceId === "business")!;
     const firstStepId = bizFlow.steps[0]!.stepId;
     const targetQ = structuredClone(

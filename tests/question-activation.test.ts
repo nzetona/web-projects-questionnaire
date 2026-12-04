@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  adaptToV2,
   isQuestionActive,
   isQuestionEligibleForRules,
   projectToRuntime,
@@ -21,7 +20,7 @@ import { validateAnswers } from "../src/features/questionnaire/validate.ts";
 import { questionnaireSeed } from "../src/features/questionnaire/seed.ts";
 
 describe("question activation and deactivation", () => {
-  const base = adaptToV2(questionnaireSeed);
+  const base = structuredClone(questionnaireSeed);
 
   it("1. treats legacy questions without an active field as active", () => {
     const legacyQuestion = {

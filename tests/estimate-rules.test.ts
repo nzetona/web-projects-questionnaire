@@ -9,7 +9,6 @@ import {
   rulesReferencingQuestion,
 } from "../src/features/questionnaire/rules.ts";
 import {
-  adaptToV2,
   validateQuestionnaireV2,
 } from "../src/features/questionnaire/v2.ts";
 import { questionnaireSeed } from "../src/features/questionnaire/seed.ts";
@@ -118,7 +117,7 @@ describe("estimate rule question eligibility", () => {
   });
 
   it("preserves eligibility when copying/duplicating questions and services", () => {
-    const base = adaptToV2(questionnaireSeed);
+    const base = structuredClone(questionnaireSeed);
     const targetQ = base.questions.find((q) => q.type === "single_choice" || q.type === "single_choice_cards")!;
     targetQ.eligibleForEstimateRules = true;
 
@@ -154,7 +153,7 @@ describe("estimate rule question eligibility", () => {
 
 describe("server-side draft and publish validation of estimate rules", () => {
   it("blocks disabling eligibility when rules reference the question", () => {
-    const base = adaptToV2(questionnaireSeed);
+    const base = structuredClone(questionnaireSeed);
     const service = base.services[0]!;
     const flow = base.flows.find((f) => f.serviceId === service.id)!;
     const questionId = flow.steps[0]!.questions[0]!.questionId;

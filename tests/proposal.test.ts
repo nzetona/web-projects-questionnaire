@@ -3,7 +3,7 @@ import { buildProposalDocument } from "../src/features/proposals/document";
 import { renderProposalHtml } from "../src/server/pdf/proposal-template";
 import { buildQuestionnaireDocument } from "../src/server/pdf/document";
 import { renderQuestionnaireHtml } from "../src/server/pdf/template";
-import { questionnaireSeed } from "../src/features/questionnaire";
+import { runtimeSeed } from "../src/features/questionnaire";
 
 const fonts = { sans: "data:font/woff;base64,AA==", arabic: "data:font/woff;base64,BB==" };
 
@@ -144,7 +144,7 @@ describe("client proposal", () => {
       fonts,
     );
     const questionnaire = renderQuestionnaireHtml(
-      buildQuestionnaireDocument(questionnaireSeed, { service: "business", b_name: "Acme" }, "en"),
+      buildQuestionnaireDocument(runtimeSeed, { service: "business", b_name: "Acme" }, "en"),
       fonts,
     );
 

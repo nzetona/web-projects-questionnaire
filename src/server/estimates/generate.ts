@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { applicableQuestions } from "../../features/questionnaire/evaluate.ts";
 import { estimateRulesOf } from "../../features/questionnaire/rules.ts";
 import type { Answers, Locale } from "../../features/questionnaire/types.ts";
-import { adaptToV2, projectToRuntime } from "../../features/questionnaire/v2.ts";
+import { parseQuestionnaireV2, projectToRuntime } from "../../features/questionnaire/v2.ts";
 import {
   buildSuggestions,
   diffSuggestions,
@@ -430,7 +430,8 @@ export async function completeEstimateReview(actor: ProjectActor, submissionId: 
 
 export function definitionHasRules(value: unknown) {
   try {
-    return estimateRulesOf(adaptToV2(value)).length > 0;
+    const parsed = typeof value === "string" ? JSON.parse(value) : value;
+    return estimateRulesOf(parseQuestionnaireV2(parsed)).length > 0;
   } catch {
     return false;
   }

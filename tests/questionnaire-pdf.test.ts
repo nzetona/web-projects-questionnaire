@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { questionnaireSeed } from "../src/features/questionnaire";
+import { runtimeSeed } from "../src/features/questionnaire";
 import { buildQuestionnaireDocument } from "../src/server/pdf/document";
 import { renderQuestionnaireHtml } from "../src/server/pdf/template";
 
@@ -8,7 +8,7 @@ const fonts = { sans: "data:font/woff;base64,AA==", arabic: "data:font/woff;base
 describe("questionnaire PDF document", () => {
   it("keeps applicable answers in order and drops the other flow", () => {
     const document = buildQuestionnaireDocument(
-      questionnaireSeed,
+      runtimeSeed,
       {
         service: "business",
         b_name: "Acme",
@@ -38,7 +38,7 @@ describe("questionnaire PDF document", () => {
   it("renders Arabic direction, the unanswered marker, and a long answer", () => {
     const longAnswer = `تفصيل ${"طويل ".repeat(400)} mixed 123 info@example.com`;
     const document = buildQuestionnaireDocument(
-      questionnaireSeed,
+      runtimeSeed,
       {
         service: "ecommerce",
         e_sell: longAnswer,
@@ -64,7 +64,7 @@ describe("questionnaire PDF document", () => {
 
   it("hides the timeline notice when only Not sure is selected", () => {
     const document = buildQuestionnaireDocument(
-      questionnaireSeed,
+      runtimeSeed,
       { service: "business", b_features: ["unsure"] },
       "en",
     );

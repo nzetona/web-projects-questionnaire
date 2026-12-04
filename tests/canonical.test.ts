@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { canonicalAnswers } from "../src/features/questionnaire/canonical";
-import { questionnaireSeed } from "../src/features/questionnaire/seed";
+import { runtimeSeed } from "../src/features/questionnaire/seed";
 import { validateAnswers } from "../src/features/questionnaire/validate";
 
 const business = {
@@ -18,8 +18,8 @@ const business = {
 
 describe("canonical submission answers", () => {
   it("drops hidden answers and normalizes stored values", () => {
-    expect(validateAnswers(questionnaireSeed, business)).toEqual([]);
-    const answers = canonicalAnswers(questionnaireSeed, business);
+    expect(validateAnswers(runtimeSeed, business)).toEqual([]);
+    const answers = canonicalAnswers(runtimeSeed, business);
     expect(answers.b_existing_url).toBeUndefined();
     expect(answers.contact_email).toBe("ada@example.com");
     expect(answers.b_audience).toEqual(["b2c"]);
