@@ -887,6 +887,27 @@ export function projectToRuntime(definition: QuestionnaireV2, options?: { includ
   return { id: definition.id, steps, questions };
 }
 
+export function chargeableQuestionIds(value: unknown): Set<string> {
+  let parsed: unknown = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      return new Set();
+    }
+  }
+  if (isQuestionnaireV2(parsed)) {
+    return new Set(
+      parsed.questions.filter((question) => isQuestionEligibleForRules(question, parsed)).map((question) => question.id),
+    );
+  }
+  if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { questions?: unknown }).questions)) return new Set();
+  const legacy = parsed as Definition & { estimateRules?: EstimateRule[] };
+  return new Set(
+    legacy.questions.filter((question) => isQuestionEligibleForRules(question, legacy)).map((question) => question.id),
+  );
+}
+
 function runtimeStepId(stepId: string, flow: StepFlow) {
   return flow === "first" || flow === "last" ? stepId : `${stepId}::${flow}`;
 }

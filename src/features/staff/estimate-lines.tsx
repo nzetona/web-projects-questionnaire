@@ -159,6 +159,8 @@ export function EstimateLines({
         return t("estimateNotesTooLong");
       case "catalog_invalid":
         return t("estimateCatalogInvalid");
+      case "question_invalid":
+        return t("questionNotEligible");
       case "duplicate_catalog_item":
         return t("estimateCatalogDuplicate");
       default:
@@ -184,6 +186,8 @@ export function EstimateLines({
       case "catalog_invalid":
       case "duplicate_catalog_item":
         return "catalogItemId";
+      case "question_invalid":
+        return "questionId";
       default:
         return null;
     }
@@ -386,9 +390,11 @@ export function EstimateLines({
   })();
 
   const requirementOptions = (() => {
-    const mapped = requirements.map((item) => ({ value: item.questionId, label: item.label }));
+    const mapped = requirements
+      .filter((item) => item.billable)
+      .map((item) => ({ value: item.questionId, label: item.label }));
     if (draft && draft.questionId !== "custom" && !mapped.some((option) => option.value === draft.questionId)) {
-      mapped.unshift({ value: draft.questionId, label: draft.questionId });
+      mapped.unshift({ value: draft.questionId, label: requirementLabel(draft.questionId) });
     }
     return [{ value: "custom", label: t("customLine") }, ...mapped];
   })();
@@ -532,8 +538,15 @@ export function EstimateLines({
                   value={draft.questionId}
                   onValueChange={chooseRequirement}
                   disabled={pending}
+                  ariaInvalid={Boolean(fieldErrors.questionId)}
+                  ariaDescribedBy={fieldErrors.questionId ? `${idPrefix}-requirement-error` : undefined}
                   options={requirementOptions}
                 />
+                {fieldErrors.questionId ? (
+                  <p id={`${idPrefix}-requirement-error`} className="text-xs text-destructive" role="alert">
+                    {fieldErrors.questionId}
+                  </p>
+                ) : null}
               </div>
               <div className="grid gap-1.5 text-sm">
                 <label htmlFor={`${idPrefix}-description`} className="text-muted-foreground">

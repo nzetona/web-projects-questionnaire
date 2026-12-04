@@ -39,10 +39,14 @@ describe("proposal email", () => {
     const arabic = renderProposalEmail({ locale: "ar", clientName: "أكمي", reference: "مرجع" });
     expect(english.subject).toBe("Proposal for Acme <b>");
     expect(english.html).toContain("Acme &lt;b&gt;");
+    expect(english.html).toContain("effective-logo-light.png");
+    expect(english.html).toContain("https://effective.ae/");
+    expect(english.html).toContain("EMAILTEST0000001");
     expect(english.html).not.toContain("Call the client tomorrow");
     expect(english.html).not.toContain("<b>");
     expect(arabic.html).toContain('dir="rtl"');
     expect(arabic.html).toContain("عرض السعر");
+    expect(arabic.html).toContain("مرحبًا أكمي،");
   });
 });
 

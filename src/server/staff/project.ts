@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { desc, eq, inArray } from "drizzle-orm";
 import type { Answers, Locale } from "../../features/questionnaire/types.ts";
 import { INBOX_STAGES, type InboxRow, type InboxStage } from "../../features/staff/inbox-model.ts";
-import { briefFields } from "../../features/questionnaire/v2.ts";
+import { briefFields, chargeableQuestionIds } from "../../features/questionnaire/v2.ts";
 import { groupBriefAnswers, selectedServiceName, type BriefStepGroup } from "../../features/staff/brief.ts";
 import { db } from "../db/index.ts";
 import { questionnaireVersion, submission, submissionNote, user } from "../db/schema.ts";
@@ -94,13 +94,18 @@ export async function loadAccessibleProject(actor: ProjectActor, submissionId: s
     projectName: brief.projectName,
   };
   const definition = interpretStoredDefinition(row.definition);
+  const chargeable = chargeableQuestionIds(row.definition);
+  const grouped = groupBriefAnswers(definition, answers, locale, locale === "ar" ? "لم تتم الإجابة" : "Not answered").map((group) => ({
+    ...group,
+    answers: group.answers.map((answer) => ({ ...answer, billable: chargeable.has(answer.questionId) })),
+  }));
   return {
     kind: "ok" as const,
     project,
     versionId: row.versionId,
     versionNumber: row.versionNumber,
     serviceName: selectedServiceName(definition, answers, locale),
-    brief: groupBriefAnswers(definition, answers, locale, locale === "ar" ? "لم تتم الإجابة" : "Not answered"),
+    brief: grouped,
     locale,
     answers,
   } satisfies { kind: "ok" } & AccessibleBrief;

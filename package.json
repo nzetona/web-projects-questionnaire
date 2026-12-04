@@ -2,6 +2,7 @@
   "name": "web-projects-questionnaire",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "engines": {
     "node": ">=22"
   },
@@ -13,11 +14,12 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "staff:bootstrap": "node --experimental-strip-types scripts/staff.mts bootstrap",
-    "staff:deactivate": "node --experimental-strip-types scripts/staff.mts deactivate",
-    "staff:revoke": "node --experimental-strip-types scripts/staff.mts revoke",
-    "questionnaire:publish": "node --experimental-strip-types scripts/publish-questionnaire.mts",
-    "email:work": "node --experimental-strip-types scripts/email-worker.mts"
+    "staff:bootstrap": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/staff.mts bootstrap",
+    "staff:deactivate": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/staff.mts deactivate",
+    "staff:revoke": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/staff.mts revoke",
+    "questionnaire:publish": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/publish-questionnaire.mts",
+    "email:work": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/email-worker.mts",
+    "mailpit": "PATH=\"$HOME/.local/bin:$PATH\" mailpit"
   },
   "dependencies": {
     "@fontsource/montserrat": "^5.3.0",
