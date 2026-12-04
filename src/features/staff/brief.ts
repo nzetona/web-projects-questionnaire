@@ -1,5 +1,6 @@
 import { applicableQuestions, typeSelector } from "../questionnaire/evaluate.ts";
 import { formatAnswer } from "../questionnaire/format.ts";
+import { isQuestionEligibleForRules } from "../questionnaire/rules.ts";
 import type { Answers, Definition, Locale } from "../questionnaire/types.ts";
 
 export type BriefAnswer = {
@@ -7,6 +8,7 @@ export type BriefAnswer = {
   label: string;
   value: string;
   unanswered: boolean;
+  billable: boolean;
 };
 
 export type BriefStepGroup = {
@@ -39,6 +41,7 @@ export function groupBriefAnswers(
           label: question.label[locale],
           value: unanswered ? unansweredLabel : formatted,
           unanswered,
+          billable: isQuestionEligibleForRules(question),
         };
       });
     if (rows.length === 0) return [];

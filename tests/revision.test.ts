@@ -162,7 +162,6 @@ describe("proposal revisions", () => {
       billingFrequency: "once",
       billingParty: "effective",
       showOnProposal: true,
-      questionId: "b_name",
     });
     await addEstimateLine(owner, submissionId, {
       description: "Hosting",
@@ -181,7 +180,6 @@ describe("proposal revisions", () => {
       billingParty: "effective",
       showOnProposal: true,
       internalNotes: "internal-only",
-      questionId: "secret_question",
     });
 
     expect(await submitProposalRevision(other, submissionId)).toMatchObject({ kind: "forbidden" });

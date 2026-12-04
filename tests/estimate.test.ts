@@ -171,6 +171,7 @@ describe("estimate money", () => {
 describe("saved estimate lines", () => {
   const userIds: string[] = [];
   const submissionIds: string[] = [];
+  const versionIds: string[] = [];
   const itemIds: string[] = [];
 
   afterAll(async () => {
@@ -182,6 +183,7 @@ describe("saved estimate lines", () => {
       pricingAudit,
       pricingCatalogItem,
       pricingCatalogRevision,
+      questionnaireVersion,
       submission,
       user,
     } = await import("../src/server/db/schema");
@@ -189,6 +191,9 @@ describe("saved estimate lines", () => {
       await db.delete(estimateDismissal).where(inArray(estimateDismissal.submissionId, submissionIds));
       await db.delete(estimateLine).where(inArray(estimateLine.submissionId, submissionIds));
       await db.delete(submission).where(inArray(submission.id, submissionIds));
+    }
+    if (versionIds.length > 0) {
+      await db.delete(questionnaireVersion).where(inArray(questionnaireVersion.id, versionIds));
     }
     if (itemIds.length > 0) {
       await db.delete(pricingCatalogRevision).where(inArray(pricingCatalogRevision.itemId, itemIds));
@@ -203,7 +208,7 @@ describe("saved estimate lines", () => {
   it("stores rounded money and leaves the questionnaire answers unchanged", async () => {
     loadLocalEnv();
     const { db } = await import("../src/server/db");
-    const { estimateLine, pricingCatalogItem, questionnairePublication, submission, user } = await import(
+    const { estimateLine, pricingCatalogItem, questionnairePublication, questionnaireVersion, submission, user } = await import(
       "../src/server/db/schema"
     );
     const { addEstimateLine, loadEstimate, updateEstimateLine } = await import("../src/server/staff/estimate");
@@ -275,12 +280,11 @@ describe("saved estimate lines", () => {
       billingFrequency: "once",
       billingParty: "effective",
       showOnProposal: true,
-      questionId: "b_name",
       internalNotes: "internal-only",
     });
     expect(added).toMatchObject({
       kind: "ok",
-      line: { hours: "1.01", hourlyRate: "10.00", amount: "10.10", questionId: "b_name", internalNotes: "internal-only" },
+      line: { hours: "1.01", hourlyRate: "10.00", amount: "10.10", questionId: null, internalNotes: "internal-only" },
     });
     expect(
       await addEstimateLine(admin, submissionId, {
@@ -339,16 +343,55 @@ describe("saved estimate lines", () => {
           billingFrequency: "once",
           billingParty: "effective",
           showOnProposal: true,
-          questionId: "b_name",
           internalNotes: "still internal",
         }),
-      ).toMatchObject({ kind: "ok", line: { description: "Design revised", amount: "20.00", questionId: "b_name" } });
+      ).toMatchObject({ kind: "ok", line: { description: "Design revised", amount: "20.00", questionId: null } });
+
+      // Legacy lines with a non-billable questionId remain editable while unchanged,
+      // but cannot be switched to another non-billable question.
+      await db.update(estimateLine).set({ questionId: "b_name" }).where(eq(estimateLine.id, added.line.id));
+      expect(
+        await updateEstimateLine(admin, submissionId, added.line.id, {
+          description: "Design legacy link",
+          pricingMethod: "hourly",
+          hours: "2",
+          hourlyRate: "10",
+          billingFrequency: "once",
+          billingParty: "effective",
+          showOnProposal: true,
+          questionId: "b_name",
+        }),
+      ).toMatchObject({ kind: "ok", line: { description: "Design legacy link", questionId: "b_name" } });
+      expect(
+        await updateEstimateLine(admin, submissionId, added.line.id, {
+          description: "Design legacy link",
+          pricingMethod: "hourly",
+          hours: "2",
+          hourlyRate: "10",
+          billingFrequency: "once",
+          billingParty: "effective",
+          showOnProposal: true,
+          questionId: "b_description",
+        }),
+      ).toEqual({ kind: "invalid", reason: "question_invalid" });
     }
     const [afterEdit] = await db.select().from(submission).where(eq(submission.id, submissionId)).limit(1);
     expect(afterEdit?.answers).toEqual(answers);
 
     // Explicit validation reasons & multiple custom lines & duplicate catalog handling
     const { createCatalogItem } = await import("../src/server/staff/catalog");
+    expect(
+      await addEstimateLine(admin, submissionId, {
+        description: "Brand name",
+        pricingMethod: "fixed",
+        amount: "10",
+        billingFrequency: "once",
+        billingParty: "effective",
+        showOnProposal: true,
+        questionId: "b_name",
+      }),
+    ).toEqual({ kind: "invalid", reason: "question_invalid" });
+
     expect(
       await addEstimateLine(admin, submissionId, {
         description: "",
@@ -450,5 +493,70 @@ describe("saved estimate lines", () => {
       const [lineRow] = await db.select().from(estimateLine).where(eq(estimateLine.id, catalogLine.line.id)).limit(1);
       expect(lineRow?.catalogItemId).toBe(createdCatalog.id);
     }
+
+    // Cross-service billable questions are rejected while same-service billable questions succeed.
+    const { questionnaireSeed } = await import("../src/features/questionnaire/seed");
+    const { adaptToV2, chargeableQuestionIds } = await import("../src/features/questionnaire/v2");
+    expect(chargeableQuestionIds("{not-json")).toEqual(new Set());
+    expect(
+      chargeableQuestionIds({
+        ...questionnaireSeed,
+        estimateRules: [{ id: "r1", serviceId: "business", questionId: "b_pages", operator: "answered", optionIds: [], value: null, catalogItemId: "c1", enabled: true }],
+      }),
+    ).toEqual(new Set(["b_pages"]));
+
+    const v2Seed = adaptToV2(questionnaireSeed);
+    const scopedVersionId = randomUUID();
+    versionIds.push(scopedVersionId);
+    await db.insert(questionnaireVersion).values({
+      id: scopedVersionId,
+      versionNumber: 1_900_000_000 + Math.floor(Math.random() * 100_000),
+      label: "Scoped billable test",
+      definition: {
+        ...v2Seed,
+        questions: v2Seed.questions.map((question) =>
+          question.id === "b_pages" || question.id === "e_sell"
+            ? { ...question, eligibleForEstimateRules: true }
+            : question,
+        ),
+      },
+      changeSummary: "Test only",
+      publishedBy: adminId,
+      createdAt: now,
+    });
+    const scopedSubmissionId = randomUUID();
+    submissionIds.push(scopedSubmissionId);
+    await db.insert(submission).values({
+      id: scopedSubmissionId,
+      publicReference: randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase(),
+      versionId: scopedVersionId,
+      locale: "en",
+      serviceId: "business",
+      answers: { contact_name: "Ada", b_name: "Acme", service: "business", b_pages: ["home"] },
+      stage: "New Discovery",
+      createdAt: now,
+    });
+    expect(
+      await addEstimateLine(admin, scopedSubmissionId, {
+        description: "Business pages",
+        pricingMethod: "fixed",
+        amount: "50",
+        billingFrequency: "once",
+        billingParty: "effective",
+        showOnProposal: true,
+        questionId: "b_pages",
+      }),
+    ).toMatchObject({ kind: "ok", line: { questionId: "b_pages" } });
+    expect(
+      await addEstimateLine(admin, scopedSubmissionId, {
+        description: "Cross-service ecommerce question",
+        pricingMethod: "fixed",
+        amount: "50",
+        billingFrequency: "once",
+        billingParty: "effective",
+        showOnProposal: true,
+        questionId: "e_sell",
+      }),
+    ).toEqual({ kind: "invalid", reason: "question_invalid" });
   });
 });

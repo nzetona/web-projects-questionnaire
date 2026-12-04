@@ -23,6 +23,7 @@ import {
 } from "../../features/estimates/validation.ts";
 import { buildProposalDocument, clientChargeKey, readProposalDocument } from "../../features/proposals/document.ts";
 import { frozenPricingKey, readFrozenPricing } from "../../features/proposals/pricing.ts";
+import type { BriefStepGroup } from "../../features/staff/brief.ts";
 import { db } from "../db/index.ts";
 import { bumpEstimateRevision, lockEstimateRevision } from "../estimates/revision.ts";
 import { pricingCatalogItem } from "../db/pricing-tables.ts";
@@ -86,6 +87,13 @@ function storedSources(value: unknown): EstimateSource[] {
 
 function storedRuleIds(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+}
+
+function isBillableSubmissionQuestion(brief: BriefStepGroup[], questionId: string | null): boolean {
+  if (!questionId) return true;
+  return brief.some((group) =>
+    group.answers.some((answer) => answer.questionId === questionId && answer.billable),
+  );
 }
 
 export function estimateLineView(row: {
@@ -213,6 +221,9 @@ export async function addEstimateLine(actor: ProjectActor, submissionId: string,
   if (!prepared.ok) return { kind: "invalid" as const, reason: prepared.reason };
 
   const catalogItemId = prepared.catalogItemId;
+  if (!isBillableSubmissionQuestion(access.brief, prepared.values.questionId)) {
+    return { kind: "invalid" as const, reason: "question_invalid" as const };
+  }
   const now = new Date();
   let txResult:
     | { status: "not_found" }
@@ -307,6 +318,12 @@ export async function updateEstimateLine(
       .where(and(eq(estimateLine.id, lineId), eq(estimateLine.submissionId, submissionId)))
       .limit(1);
     if (!existing) return { status: "not_found" as const };
+    if (
+      prepared.values.questionId !== existing.questionId &&
+      !isBillableSubmissionQuestion(access.brief, prepared.values.questionId)
+    ) {
+      return { status: "invalid" as const, reason: "question_invalid" as const };
+    }
     const origin = existing.origin === "manual" ? ("manual" as const) : ("manual_override" as const);
     await tx
       .update(estimateLine)
@@ -324,6 +341,7 @@ export async function updateEstimateLine(
     return { status: "ok" as const, existing, origin };
   });
   if (txResult.status === "not_found") return { kind: "not_found" as const };
+  if (txResult.status === "invalid") return { kind: "invalid" as const, reason: txResult.reason };
   const view = estimateLineView({ ...txResult.existing, ...prepared.values, origin: txResult.origin });
   if (!view) return { kind: "invalid" as const, reason: "pricing_invalid" as const };
   return { kind: "ok" as const, line: view };
