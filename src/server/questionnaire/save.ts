@@ -5,17 +5,19 @@ import { prepareSubmission } from "../../features/questionnaire/canonical.ts";
 import { typeSelector } from "../../features/questionnaire/evaluate.ts";
 import type { Answers, Locale } from "../../features/questionnaire/types.ts";
 import type { FieldError } from "../../features/questionnaire/validate.ts";
+import { briefFields, projectToRuntime } from "../../features/questionnaire/v2.ts";
 import { db } from "../db/index.ts";
-import { attempt, downloadGrant, submission } from "../db/schema.ts";
+import { attempt, downloadGrant, emailJob, submission } from "../db/schema.ts";
+import { canQueueEmail, currentEmailMode, teamNotifyEmail } from "../email/mode.ts";
 import { attemptSecretHash, ATTEMPT_LIFETIME_MS } from "./attempt.ts";
 import { generateProjectEstimate } from "../estimates/generate.ts";
-import { loadQuestionnaireVersion } from "./publish.ts";
+import { loadQuestionnaireVersion, loadVersionSource } from "./publish.ts";
 
 const publicReference = customAlphabet("23456789ABCDEFGHJKLMNPQRSTUVWXYZ", 16);
 const MAX_SECRET_LENGTH = 128;
 
 export type SaveResult =
-  | { kind: "saved"; publicReference: string; grant: string }
+  | { kind: "saved"; publicReference: string; grant: string; emailQueued: boolean }
   | { kind: "invalid"; errors: FieldError[] }
   | { kind: "locked_mismatch" }
   | { kind: "conflict" }
@@ -50,6 +52,12 @@ function isAnswers(value: unknown): value is Answers {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function validEmail(value: string): string | null {
+  const email = value.trim().toLowerCase();
+  if (email.length === 0 || email.length > 255 || !/^[^\s@]+@[^\s@]+$/.test(email)) return null;
+  return email;
+}
+
 function newGrant(submissionId: string, now: Date) {
   const secret = randomBytes(32).toString("base64url");
   return {
@@ -82,8 +90,9 @@ export async function saveAttempt(
       .limit(1);
     if (!row || asDate(row.expiresAt).getTime() <= Date.now()) return { kind: "unknown" };
 
-    const definition = await loadQuestionnaireVersion(row.versionId, tx);
-    if (!definition) return { kind: "unknown" };
+    const source = await loadVersionSource(row.versionId, tx);
+    if (!source) return { kind: "unknown" };
+    const definition = projectToRuntime(source.definition);
     const selector = typeSelector(definition);
     const selectorId = selector?.id ?? "service";
     if (row.lockedServiceId) {
@@ -120,7 +129,7 @@ export async function saveAttempt(
       if (!existing) return { kind: "unknown" };
       const grant = newGrant(row.submissionId, now);
       await tx.insert(downloadGrant).values(grant.values);
-      return { kind: "saved", publicReference: existing.publicReference, grant: grant.secret };
+      return { kind: "saved", publicReference: existing.publicReference, grant: grant.secret, emailQueued: false };
     }
 
     const submissionId = randomUUID();
@@ -151,7 +160,48 @@ export async function saveAttempt(
       .where(eq(attempt.id, row.id));
     const grant = newGrant(submissionId, now);
     await tx.insert(downloadGrant).values(grant.values);
-    return { kind: "saved", publicReference: reference, grant: grant.secret };
+
+    let emailQueued = false;
+    if (canQueueEmail(currentEmailMode())) {
+      const brief = briefFields(source.definition, prepared.answers);
+      const clientEmail = validEmail(brief.contactEmail);
+      const notifyEmail = teamNotifyEmail();
+      const jobs: (typeof emailJob.$inferInsert)[] = [];
+      if (clientEmail) {
+        jobs.push({
+          id: randomUUID(),
+          submissionId,
+          revisionId: null,
+          recipient: clientEmail,
+          jobType: "brief_receipt",
+          locale,
+          status: "queued",
+          error: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      if (notifyEmail) {
+        jobs.push({
+          id: randomUUID(),
+          submissionId,
+          revisionId: null,
+          recipient: notifyEmail,
+          jobType: "brief_notification",
+          locale,
+          status: "queued",
+          error: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      if (jobs.length > 0) {
+        await tx.insert(emailJob).values(jobs);
+        emailQueued = true;
+      }
+    }
+
+    return { kind: "saved", publicReference: reference, grant: grant.secret, emailQueued };
   });
   if (result.kind === "saved" && freshId) {
     try {

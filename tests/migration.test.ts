@@ -37,4 +37,12 @@ describe("first migration", () => {
     expect(migration19).toContain("catalog_archived");
     expect(migration19).toContain("catalog_restored");
   });
+
+  it("adds brief_receipt and brief_notification email job types in migration 0020", () => {
+    const migration20 = readFileSync(new URL("../db/migrations/0020_brief_receipt_email.sql", import.meta.url), "utf8");
+    expect(migration20).toContain("DROP CHECK `email_job_type_known`");
+    expect(migration20).toContain("DROP CHECK `email_job_shape`");
+    expect(migration20).toContain("brief_receipt");
+    expect(migration20).toContain("brief_notification");
+  });
 });

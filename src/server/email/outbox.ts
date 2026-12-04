@@ -1,20 +1,39 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lte, notInArray, or } from "drizzle-orm";
 import type { EmailJobStatus, EmailJobView } from "../../features/email/job.ts";
 import { readProposalDocument } from "../../features/proposals/document.ts";
+import type { Answers, Definition, Locale } from "../../features/questionnaire/types.ts";
+import { briefFields, projectToRuntime } from "../../features/questionnaire/v2.ts";
+import { selectedServiceName } from "../../features/staff/brief.ts";
 import { db } from "../db/index.ts";
 import { emailJob, proposalRevision, submission } from "../db/schema.ts";
 import type { ProposalStorage } from "../proposals/storage.ts";
+import { loadVersionSource } from "../questionnaire/publish.ts";
 import { recordProjectActivity } from "../staff/activity.ts";
 import { loadAccessibleProject, type ProjectActor } from "../staff/project.ts";
 import { prepareAccountEmail } from "../auth/accounts.ts";
 import { preparePasswordResetEmail } from "../auth/password-reset.ts";
 import { appUrl } from "../auth/tokens.ts";
 import { renderAccountEmail } from "./account-message.ts";
+import { renderBriefNotificationEmail, renderBriefReceiptEmail } from "./brief-receipt-message.ts";
 import { canQueueEmail, currentEmailMode, type EmailMode } from "./mode.ts";
 import { renderProposalEmail } from "./proposal-message.ts";
 import type { MailSender } from "./transport.ts";
 import { deliveryIsUncertain } from "./uncertain.ts";
+
+export const BRIEF_PDF_JOB_TYPES = ["brief_receipt", "brief_notification"] as const;
+
+export type BriefPdfRenderer = (input: {
+  definition: Definition;
+  answers: Answers;
+  locale: Locale;
+}) => Promise<Uint8Array>;
+
+function answersOf(value: unknown): Answers {
+  const parsed = typeof value === "string" ? JSON.parse(value) : value;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+  return parsed as Answers;
+}
 
 const JOB_TYPE = "proposal";
 const EARLIER_STAGES = ["New Discovery", "Call Scheduled"] as const;
@@ -261,6 +280,8 @@ export async function runEmailWorker(input: {
   storage: ProposalStorage;
   timing?: WorkerTiming;
   hooks?: WorkerHooks;
+  excludeJobTypes?: readonly string[];
+  renderBriefPdf?: BriefPdfRenderer;
 }) {
   const mode = input.mode ?? currentEmailMode();
   if (mode !== "mailpit" && mode !== "live") return { claimed: 0, accepted: 0, failed: 0 };
@@ -272,7 +293,7 @@ export async function runEmailWorker(input: {
   let failed = 0;
 
   for (let index = 0; index < MAX_JOBS_PER_RUN; index += 1) {
-    const next = await claimNextJob(claimMs);
+    const next = await claimNextJob(claimMs, input.excludeJobTypes);
     if (!next) break;
     if (next.kind === "closed") {
       failed += 1;
@@ -281,7 +302,14 @@ export async function runEmailWorker(input: {
     claimed += 1;
     if (input.hooks?.afterClaim) await input.hooks.afterClaim(next.claim);
     try {
-      const outcome = await deliverOwnedJob(next.claim, input.transport, input.storage, dispatchMs, input.hooks);
+      const outcome = await deliverOwnedJob(
+        next.claim,
+        input.transport,
+        input.storage,
+        dispatchMs,
+        input.hooks,
+        input.renderBriefPdf,
+      );
       if (outcome === "accepted") accepted += 1;
       else if (outcome === "stale") {
         // Another owner already moved the job.
@@ -295,8 +323,17 @@ export async function runEmailWorker(input: {
   return { claimed, accepted, failed };
 }
 
-async function claimNextJob(claimMs: number) {
+async function claimNextJob(claimMs: number, excludeJobTypes?: readonly string[]) {
   const now = new Date();
+  const dueWhere = or(
+    and(eq(emailJob.status, "queued"), or(isNull(emailJob.nextAttemptAt), lte(emailJob.nextAttemptAt, now))),
+    and(eq(emailJob.status, "sending"), lte(emailJob.claimExpiresAt, now)),
+  );
+  const where =
+    excludeJobTypes && excludeJobTypes.length > 0
+      ? and(dueWhere, notInArray(emailJob.jobType, [...excludeJobTypes]))
+      : dueWhere;
+
   return db.transaction(async (tx) => {
     const [row] = await tx
       .select({
@@ -307,12 +344,7 @@ async function claimNextJob(claimMs: number) {
         dispatchToken: emailJob.dispatchToken,
       })
       .from(emailJob)
-      .where(
-        or(
-          and(eq(emailJob.status, "queued"), or(isNull(emailJob.nextAttemptAt), lte(emailJob.nextAttemptAt, now))),
-          and(eq(emailJob.status, "sending"), lte(emailJob.claimExpiresAt, now)),
-        ),
-      )
+      .where(where)
       .orderBy(asc(emailJob.createdAt))
       .limit(1)
       .for("update");
@@ -374,6 +406,7 @@ async function deliverOwnedJob(
   storage: ProposalStorage,
   dispatchMs: number,
   hooks?: WorkerHooks,
+  renderBriefPdf?: BriefPdfRenderer,
 ) {
   const [job] = await db.select().from(emailJob).where(eq(emailJob.id, claim.id)).limit(1);
   if (!job || job.status !== "sending" || job.claimToken !== claim.claimToken) return "stale" as const;
@@ -382,6 +415,19 @@ async function deliverOwnedJob(
   }
   if (job.jobType === "invitation" || job.jobType === "email_change" || job.jobType === "email_notice") {
     return deliverAccountEmail(claim, job.jobType, job.recipient, job.locale, transport, dispatchMs, hooks);
+  }
+  if (job.jobType === "brief_receipt" || job.jobType === "brief_notification") {
+    return deliverBriefEmail(
+      claim,
+      job.jobType,
+      job.submissionId,
+      job.recipient,
+      job.locale,
+      transport,
+      dispatchMs,
+      renderBriefPdf,
+      hooks,
+    );
   }
   const revisionId = job.revisionId;
   const submissionId = job.submissionId;
@@ -509,6 +555,109 @@ async function deliverAccountEmail(
     await markFailedOwned(claim, `Uncertain delivery: ${failureText(error)}`, { keepDispatch: true });
     return "failed" as const;
   }
+  return (await finalizeSimpleAcceptance(claim)) ? ("accepted" as const) : ("stale" as const);
+}
+
+async function deliverBriefEmail(
+  claim: OwnedClaim,
+  jobType: "brief_receipt" | "brief_notification",
+  submissionId: string | null,
+  recipient: string,
+  locale: string | null,
+  transport: MailSender,
+  dispatchMs: number,
+  renderBriefPdf?: BriefPdfRenderer,
+  hooks?: WorkerHooks,
+) {
+  if (!submissionId) {
+    await markFailedOwned(claim, "The submitted brief is missing.");
+    return "failed" as const;
+  }
+
+  const [sub] = await db
+    .select({
+      id: submission.id,
+      publicReference: submission.publicReference,
+      versionId: submission.versionId,
+      locale: submission.locale,
+      answers: submission.answers,
+    })
+    .from(submission)
+    .where(eq(submission.id, submissionId))
+    .limit(1);
+  if (!sub) {
+    await markFailedOwned(claim, "The submitted brief is missing.", { submissionId, recipient });
+    return "failed" as const;
+  }
+
+  const source = await loadVersionSource(sub.versionId);
+  if (!source) {
+    await markFailedOwned(claim, "The stored questionnaire version is missing.", { submissionId, recipient });
+    return "failed" as const;
+  }
+
+  const language: Locale = (locale ?? sub.locale) === "ar" ? "ar" : "en";
+  const answers = answersOf(sub.answers);
+  const runtime = projectToRuntime(source.definition);
+  const brief = briefFields(source.definition, answers);
+  const serviceName = selectedServiceName(runtime, answers, language);
+
+  let pdf: Uint8Array;
+  try {
+    const renderPdf: BriefPdfRenderer =
+      renderBriefPdf ??
+      (async ({ definition, answers: pdfAnswers, locale: pdfLocale }) => {
+        const [{ buildQuestionnaireDocument }, { renderQuestionnairePdf }] = await Promise.all([
+          import("../pdf/document.ts"),
+          import("../pdf/puppeteer-renderer.ts"),
+        ]);
+        return renderQuestionnairePdf(buildQuestionnaireDocument(definition, pdfAnswers, pdfLocale));
+      });
+    pdf = await renderPdf({ definition: runtime, answers, locale: language });
+  } catch (error) {
+    await retryLaterOwned(claim, failureText(error), { submissionId, recipient });
+    return "failed" as const;
+  }
+
+  const message =
+    jobType === "brief_receipt"
+      ? renderBriefReceiptEmail({
+          locale: language,
+          reference: sub.publicReference,
+          clientName: brief.contactName,
+          serviceName,
+        })
+      : renderBriefNotificationEmail({
+          reference: sub.publicReference,
+          submissionId,
+          locale: language,
+          clientName: brief.contactName,
+          contactEmail: brief.contactEmail,
+          projectName: brief.projectName,
+          serviceName,
+        });
+
+  if (hooks?.beforeDispatch) await hooks.beforeDispatch(claim);
+  if (!(await markUncertainOwned(claim, dispatchMs))) return "stale" as const;
+  try {
+    await transport.send({
+      to: recipient,
+      subject: message.subject,
+      html: message.html,
+      filename: message.filename,
+      pdf,
+      idempotencyKey: claim.claimToken,
+      jobId: claim.id,
+    });
+  } catch (error) {
+    await markFailedOwned(claim, `Uncertain delivery: ${failureText(error)}`, {
+      submissionId,
+      recipient,
+      keepDispatch: true,
+    });
+    return "failed" as const;
+  }
+
   return (await finalizeSimpleAcceptance(claim)) ? ("accepted" as const) : ("stale" as const);
 }
 

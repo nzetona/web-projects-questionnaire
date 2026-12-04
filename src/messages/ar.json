@@ -417,6 +417,7 @@
     "deliveryQueued": "بانتظار الإرسال.",
     "deliveryAccepted": "قبله خادم البريد.",
     "deliveryFailed": "فشل الإرسال.",
+    "deliveryBounced": "ارتد البريد الإلكتروني.",
     "pendingEmail": "بانتظار التأكيد: {email}",
     "usersEmpty": "لا يوجد مستخدمون مطابقون.",
     "usersError": "تعذر تحميل قائمة المستخدمين.",

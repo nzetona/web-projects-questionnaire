@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,6 +10,8 @@ import { authClient } from "./auth-client";
 
 export function SignInForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const activated = searchParams.get("activated") === "1";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +38,11 @@ export function SignInForm() {
           <h1 className="text-xl font-semibold">Staff sign in</h1>
           <p className="text-sm text-muted-foreground">Accounts are created by an administrator.</p>
         </div>
+        {activated && !error ? (
+          <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300">
+            Account activated. Sign in with your new password.
+          </p>
+        ) : null}
         <div className="grid gap-2">
           <Label htmlFor="email">
             Email <span className="text-destructive">*</span>

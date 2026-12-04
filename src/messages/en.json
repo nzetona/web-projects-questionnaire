@@ -417,6 +417,7 @@
     "deliveryQueued": "Waiting to send.",
     "deliveryAccepted": "Accepted by the mail server.",
     "deliveryFailed": "Delivery failed.",
+    "deliveryBounced": "Delivery bounced.",
     "pendingEmail": "Pending confirmation: {email}",
     "usersEmpty": "No users match.",
     "usersError": "The user list could not be loaded.",

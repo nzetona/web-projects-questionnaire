@@ -4,6 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildProposalDocument } from "../src/features/proposals/document";
 import { renderAccountEmail } from "../src/server/email/account-message";
+import { renderBriefNotificationEmail, renderBriefReceiptEmail } from "../src/server/email/brief-receipt-message";
 import { renderProposalEmail } from "../src/server/email/proposal-message";
 import { resendSender, type MailSender, type OutboundMessage, type ResendEmailClient } from "../src/server/email/transport";
 import type { ProposalStorage } from "../src/server/proposals/storage";
@@ -48,6 +49,8 @@ describe("proposal email", () => {
     expect(arabic.html).toContain('dir="rtl"');
     expect(arabic.html).toContain("عرض السعر");
     expect(arabic.html).toContain("مرحبًا أكمي،");
+    expect(english.html).not.toMatch(/<table\b[^>]*\balign="/i);
+    expect(arabic.html).not.toMatch(/<table\b[^>]*\balign="/i);
   });
 });
 
@@ -292,6 +295,9 @@ describe("resend transport, live outbox, webhooks, cron, and account templates",
     expect(inviteEn.html).toContain("Choose a password");
     expect(inviteEn.html).toContain("abc&lt;1&gt;&amp;locale=en");
     expect(inviteEn.html).not.toContain("abc<1>");
+    expect(inviteEn.html).toContain("If the button does not work, copy and paste this link into your browser:");
+    expect(inviteEn.html.match(/abc&lt;1&gt;&amp;locale=en/g)).toHaveLength(3);
+    expect(inviteEn.html).not.toMatch(/<table\b[^>]*\balign="/i);
 
     const inviteAr = renderAccountEmail({
       kind: "invitation",
@@ -300,6 +306,7 @@ describe("resend transport, live outbox, webhooks, cron, and account templates",
     });
     expect(inviteAr.html).toContain('dir="rtl"');
     expect(inviteAr.html).toContain("اختيار كلمة المرور");
+    expect(inviteAr.html).not.toMatch(/<table\b[^>]*\balign="/i);
 
     const changeEn = renderAccountEmail({
       kind: "email_change",
@@ -307,10 +314,12 @@ describe("resend transport, live outbox, webhooks, cron, and account templates",
       url: "https://example.com/confirm-email?token=tok456&locale=en",
     });
     expect(changeEn.html).toContain("Confirm email");
+    expect(changeEn.html).not.toMatch(/<table\b[^>]*\balign="/i);
 
     const noticeAr = renderAccountEmail({ kind: "email_notice", locale: "ar" });
     expect(noticeAr.html).toContain('dir="rtl"');
     expect(noticeAr.html).toContain("حالة الحساب");
+    expect(noticeAr.html).not.toMatch(/<table\b[^>]*\balign="/i);
   });
 
   it("sends idempotencyKey, tags, replyTo, and base64 PDF attachments via resendSender", async () => {
@@ -559,5 +568,174 @@ describe("resend transport, live outbox, webhooks, cron, and account templates",
       if (prevCronSecret === undefined) delete process.env.CRON_SECRET;
       else process.env.CRON_SECRET = prevCronSecret;
     }
+  });
+
+  it("renders EN/AR brief receipt and team notification emails with escaped fields", () => {
+    const receiptEn = renderBriefReceiptEmail({
+      locale: "en",
+      reference: "BRIEFREF12345678",
+      clientName: "Ada <Studio>",
+      serviceName: "Business Website",
+    });
+    expect(receiptEn.subject).toBe("We received your project brief (BRIEFREF12345678)");
+    expect(receiptEn.filename).toBe("questionnaire-BRIEFREF12345678.pdf");
+    expect(receiptEn.html).toContain("Ada &lt;Studio&gt;");
+    expect(receiptEn.html).not.toContain("Ada <Studio>");
+    expect(receiptEn.html).toContain("Business Website");
+    expect(receiptEn.html).toContain("BRIEFREF12345678");
+    expect(receiptEn.html).not.toMatch(/<table\b[^>]*\balign="/i);
+
+    const receiptAr = renderBriefReceiptEmail({
+      locale: "ar",
+      reference: "BRIEFREF12345678",
+      clientName: "سارة",
+      serviceName: "متجر إلكتروني",
+    });
+    expect(receiptAr.subject).toBe("استلمنا ملخص مشروعك (BRIEFREF12345678)");
+    expect(receiptAr.filename).toBe("questionnaire-BRIEFREF12345678.pdf");
+    expect(receiptAr.html).toContain('dir="rtl"');
+    expect(receiptAr.html).toContain("مرحبًا سارة،");
+    expect(receiptAr.html).toContain("متجر إلكتروني");
+    expect(receiptAr.html).not.toMatch(/<table\b[^>]*\balign="/i);
+
+    const notify = renderBriefNotificationEmail({
+      reference: "BRIEFREF12345678",
+      submissionId: "sub-id-42",
+      locale: "ar",
+      clientName: "Ada <Studio>",
+      contactEmail: "ada@example.com",
+      projectName: "Acme <Corp>",
+      serviceName: "E-commerce",
+    });
+    expect(notify.subject).toBe("New project brief: Acme <Corp> (BRIEFREF12345678)");
+    expect(notify.filename).toBe("questionnaire-BRIEFREF12345678.pdf");
+    expect(notify.html).toContain("Reference");
+    expect(notify.html).toContain("BRIEFREF12345678");
+    expect(notify.html).toContain("Client");
+    expect(notify.html).toContain("Ada &lt;Studio&gt;");
+    expect(notify.html).toContain("Email");
+    expect(notify.html).toContain("ada@example.com");
+    expect(notify.html).toContain("Project");
+    expect(notify.html).toContain("Acme &lt;Corp&gt;");
+    expect(notify.html).toContain("Service");
+    expect(notify.html).toContain("E-commerce");
+    expect(notify.html).toContain("Language");
+    expect(notify.html).toContain("Arabic");
+    expect(notify.html).toContain("/staff/projects/sub-id-42");
+    expect(notify.html).not.toContain(" | ");
+    expect(notify.html).not.toMatch(/<table\b[^>]*\balign="/i);
+  });
+
+  it("delivers brief_receipt and brief_notification with PDF attachments and respects excludeJobTypes", async () => {
+    loadLocalEnv();
+    const { db } = await import("../src/server/db");
+    const { emailJob, questionnairePublication, submission } = await import("../src/server/db/schema");
+    const { BRIEF_PDF_JOB_TYPES, runEmailWorker } = await import("../src/server/email/outbox");
+
+    const [current] = await db
+      .select({ versionId: questionnairePublication.versionId })
+      .from(questionnairePublication)
+      .where(eq(questionnairePublication.id, "current"))
+      .limit(1);
+    if (!current) throw new Error("expected a published questionnaire");
+
+    const now = new Date();
+    const submissionId = randomUUID();
+    submissionIds.push(submissionId);
+    const reference = randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase();
+    const receiptJobId = randomUUID();
+    const notifyJobId = randomUUID();
+
+    await db.insert(submission).values({
+      id: submissionId,
+      publicReference: reference,
+      versionId: current.versionId,
+      locale: "en",
+      serviceId: "business",
+      answers: { contact_email: "same@example.com", contact_name: "Ada", b_name: "Acme" },
+      stage: "New Discovery",
+      createdAt: now,
+    });
+
+    await db.insert(emailJob).values([
+      {
+        id: receiptJobId,
+        submissionId,
+        revisionId: null,
+        recipient: "same@example.com",
+        jobType: "brief_receipt",
+        locale: "en",
+        status: "queued",
+        error: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: notifyJobId,
+        submissionId,
+        revisionId: null,
+        recipient: "same@example.com",
+        jobType: "brief_notification",
+        locale: "en",
+        status: "queued",
+        error: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+
+    const sent: OutboundMessage[] = [];
+    const transport: MailSender = {
+      async send(message) {
+        sent.push(message);
+      },
+    };
+    const storage = memoryStorage(new Map());
+    const briefPdf = Uint8Array.from([37, 80, 68, 70, 45, 66, 82]);
+    let renderCalls = 0;
+    const renderBriefPdf = async () => {
+      renderCalls += 1;
+      return briefPdf;
+    };
+
+    const skipped = await runEmailWorker({
+      mode: "live",
+      transport,
+      storage,
+      excludeJobTypes: BRIEF_PDF_JOB_TYPES,
+      renderBriefPdf,
+    });
+    expect(skipped).toEqual({ claimed: 0, accepted: 0, failed: 0 });
+    expect(renderCalls).toBe(0);
+    expect(sent).toHaveLength(0);
+
+    const delivered = await runEmailWorker({
+      mode: "live",
+      transport,
+      storage,
+      renderBriefPdf,
+    });
+    expect(delivered).toEqual({ claimed: 2, accepted: 2, failed: 0 });
+    expect(renderCalls).toBe(2);
+    expect(sent).toHaveLength(2);
+
+    for (const msg of sent) {
+      expect(msg.to).toBe("same@example.com");
+      expect(msg.filename).toBe(`questionnaire-${reference}.pdf`);
+      expect(msg.pdf).toEqual(briefPdf);
+      expect(msg.idempotencyKey).toBeTruthy();
+    }
+    const receiptSent = sent.find((m) => m.jobId === receiptJobId);
+    const notifySent = sent.find((m) => m.jobId === notifyJobId);
+    expect(receiptSent?.html).toContain("Your project brief has been received");
+    expect(notifySent?.html).toContain("New project brief received");
+    expect(notifySent?.html).toContain(`/staff/projects/${submissionId}`);
+
+    const jobs = await db.select().from(emailJob).where(eq(emailJob.submissionId, submissionId));
+    expect(jobs).toHaveLength(2);
+    expect(jobs.every((job) => job.status === "accepted")).toBe(true);
+
+    const [subAfter] = await db.select({ stage: submission.stage }).from(submission).where(eq(submission.id, submissionId)).limit(1);
+    expect(subAfter?.stage).toBe("New Discovery");
   });
 });

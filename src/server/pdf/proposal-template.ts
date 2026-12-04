@@ -1,5 +1,5 @@
-import { formatAed } from "@/features/estimates/money";
-import type { ProposalDocument } from "@/features/proposals/document";
+import { formatAed } from "../../features/estimates/money.ts";
+import type { ProposalDocument } from "../../features/proposals/document.ts";
 
 export type ProposalTemplateFonts = {
   sans: string;

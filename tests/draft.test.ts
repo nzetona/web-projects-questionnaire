@@ -58,10 +58,11 @@ describe("questionnaire draft", () => {
 
   afterAll(async () => {
     const { db } = await import("../src/server/db");
-    const { attempt, downloadGrant, questionnaireDraft, questionnairePublication, questionnaireVersion, submission } =
+    const { attempt, downloadGrant, emailJob, questionnaireDraft, questionnairePublication, questionnaireVersion, submission } =
       await import("../src/server/db/schema");
     if (attemptIds.length > 0) await db.delete(attempt).where(inArray(attempt.id, attemptIds));
     if (submissionIds.length > 0) {
+      await db.delete(emailJob).where(inArray(emailJob.submissionId, submissionIds));
       await db.delete(downloadGrant).where(inArray(downloadGrant.submissionId, submissionIds));
       await db.delete(submission).where(inArray(submission.id, submissionIds));
     }

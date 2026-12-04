@@ -1,6 +1,6 @@
-import { applicableQuestions, noticeVisible } from "@/features/questionnaire/evaluate";
-import { formatAnswer } from "@/features/questionnaire/format";
-import type { Answers, Definition, Locale } from "@/features/questionnaire/types";
+import { applicableQuestions, noticeVisible } from "../../features/questionnaire/evaluate.ts";
+import { formatAnswer } from "../../features/questionnaire/format.ts";
+import type { Answers, Definition, Locale } from "../../features/questionnaire/types.ts";
 
 export type QuestionnairePdfRow = {
   label: string;

@@ -1,4 +1,4 @@
-import type { QuestionnairePdfDocument } from "./document";
+import type { QuestionnairePdfDocument } from "./document.ts";
 
 export type TemplateFonts = {
   sans: string;

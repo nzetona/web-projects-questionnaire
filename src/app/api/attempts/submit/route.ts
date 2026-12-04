@@ -1,7 +1,10 @@
 import type { Answers } from "@/features/questionnaire/types";
+import { scheduleLiveEmailDrain } from "@/server/email/drain";
 import { readBoundedBody } from "@/server/http/bounded-body";
 import { allowPublicRequest } from "@/server/questionnaire/public-limit";
 import { saveAttempt } from "@/server/questionnaire/save";
+
+export const maxDuration = 60;
 
 const MAX_SUBMIT_BYTES = 100_000;
 
@@ -35,6 +38,8 @@ export async function POST(request: Request) {
     return Response.json({ errors: result.errors }, { status: 422 });
   }
   if (result.kind === "conflict") return Response.json({ error: "conflict" }, { status: 409 });
+
+  if (result.emailQueued) scheduleLiveEmailDrain({ includeBriefPdf: true });
 
   return Response.json(
     { publicReference: result.publicReference, grant: result.grant },

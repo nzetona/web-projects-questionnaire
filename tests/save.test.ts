@@ -45,8 +45,9 @@ describe("saving a brief", () => {
   afterAll(async () => {
     loadLocalEnv();
     const { db } = await import("../src/server/db");
-    const { attempt, downloadGrant, submission } = await import("../src/server/db/schema");
+    const { attempt, downloadGrant, emailJob, submission } = await import("../src/server/db/schema");
     if (submissionIds.length > 0) {
+      await db.delete(emailJob).where(inArray(emailJob.submissionId, submissionIds));
       await db.delete(downloadGrant).where(inArray(downloadGrant.submissionId, submissionIds));
     }
     if (attemptIds.length > 0) {
@@ -144,5 +145,74 @@ describe("saving a brief", () => {
     if (arabicRow) submissionIds.push(arabicRow.id);
     expect(arabicRow?.locale).toBe("ar");
     expect(arabicRow?.serviceId).toBe("ecommerce");
+  });
+
+  it("queues customer receipt and optional team notification emails on fresh submission only", async () => {
+    loadLocalEnv();
+    const { attemptSecretHash, issueCurrentAttempt } = await import("../src/server/questionnaire/attempt");
+    const { saveAttempt } = await import("../src/server/questionnaire/save");
+    const { db } = await import("../src/server/db");
+    const { attempt, emailJob, submission } = await import("../src/server/db/schema");
+
+    const prevMode = process.env.EMAIL_MODE;
+    const prevNotify = process.env.TEAM_NOTIFY_EMAIL;
+
+    try {
+      process.env.EMAIL_MODE = "mailpit";
+      process.env.TEAM_NOTIFY_EMAIL = "Team@Example.com";
+
+      const issued = await issueCurrentAttempt();
+      if (!issued) throw new Error("expected an attempt");
+      const [attemptRow] = await db
+        .select({ id: attempt.id })
+        .from(attempt)
+        .where(eq(attempt.secretHash, attemptSecretHash(issued.secret)))
+        .limit(1);
+      if (attemptRow) attemptIds.push(attemptRow.id);
+
+      const [first, second] = await Promise.all([
+        saveAttempt(issued.secret, "en", business),
+        saveAttempt(issued.secret, "en", business),
+      ]);
+      expect(first.kind).toBe("saved");
+      expect(second.kind).toBe("saved");
+      if (first.kind !== "saved" || second.kind !== "saved") return;
+      expect([first.emailQueued, second.emailQueued].filter(Boolean)).toHaveLength(1);
+
+      const [saved] = await db
+        .select({ id: submission.id })
+        .from(submission)
+        .where(eq(submission.publicReference, first.publicReference))
+        .limit(1);
+      expect(saved?.id).toBeTruthy();
+      if (!saved) return;
+      submissionIds.push(saved.id);
+
+      const jobs = await db.select().from(emailJob).where(eq(emailJob.submissionId, saved.id));
+      expect(jobs).toHaveLength(2);
+      expect(jobs).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            jobType: "brief_receipt",
+            recipient: "ada@example.com",
+            locale: "en",
+            status: "queued",
+            revisionId: null,
+          }),
+          expect.objectContaining({
+            jobType: "brief_notification",
+            recipient: "team@example.com",
+            locale: "en",
+            status: "queued",
+            revisionId: null,
+          }),
+        ]),
+      );
+    } finally {
+      if (prevMode === undefined) delete process.env.EMAIL_MODE;
+      else process.env.EMAIL_MODE = prevMode;
+      if (prevNotify === undefined) delete process.env.TEAM_NOTIFY_EMAIL;
+      else process.env.TEAM_NOTIFY_EMAIL = prevNotify;
+    }
   });
 });
