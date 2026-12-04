@@ -1,12 +1,12 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Browser } from "puppeteer-core";
-import type { ProposalDocument } from "@/features/proposals/document";
-import type { PdfRenderer } from "./renderer";
-import { renderProposalHtml } from "./proposal-template";
-import { createRenderSlot, runBounded, type Closable } from "./render-slot";
-import { renderQuestionnaireHtml, type TemplateFonts } from "./template";
-import type { QuestionnairePdfDocument } from "./document";
+import type { ProposalDocument } from "../../features/proposals/document.ts";
+import type { PdfRenderer } from "./renderer.ts";
+import { renderProposalHtml } from "./proposal-template.ts";
+import { createRenderSlot, runBounded, type Closable } from "./render-slot.ts";
+import { renderQuestionnaireHtml, type TemplateFonts } from "./template.ts";
+import type { QuestionnairePdfDocument } from "./document.ts";
 
 const renderSlot = createRenderSlot(2, 8);
 const RENDER_TIMEOUT_MS = 20_000;

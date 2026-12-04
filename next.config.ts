@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
   },
   serverExternalPackages: ["puppeteer", "puppeteer-core", "@sparticuz/chromium"],
   outputFileTracingIncludes: {
+    "/api/attempts/submit/route": chromiumTrace,
+    "/api/cron/email-worker/route": chromiumTrace,
     "/api/questionnaire-pdf/route": chromiumTrace,
     "/api/brief-pdf/route": chromiumTrace,
     "/api/staff/submissions/[id]/pdf/route": chromiumTrace,

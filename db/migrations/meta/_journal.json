@@ -141,6 +141,13 @@
       "when": 1793882000000,
       "tag": "0019_archive_catalog_item",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "5",
+      "when": 1793883000000,
+      "tag": "0020_brief_receipt_email",
+      "breakpoints": true
     }
   ]
 }

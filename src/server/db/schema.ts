@@ -262,11 +262,12 @@ export const emailJob = mysqlTable(
     uniqueIndex("email_job_revision_recipient_uid").on(table.revisionId, table.recipient, table.jobType),
     uniqueIndex("email_job_recovery_recipient_uid").on(table.recoveryRecipient),
     index("email_job_status_idx").on(table.status),
-    check("email_job_type_known", sql`${table.jobType} in ('proposal', 'password_recovery', 'invitation', 'email_change', 'email_notice')`),
+    check("email_job_type_known", sql`${table.jobType} in ('proposal', 'brief_receipt', 'brief_notification', 'password_recovery', 'invitation', 'email_change', 'email_notice')`),
     check(
       "email_job_shape",
       sql`(
         (${table.jobType} = 'proposal' and ${table.submissionId} is not null and ${table.revisionId} is not null)
+        or (${table.jobType} in ('brief_receipt', 'brief_notification') and ${table.submissionId} is not null and ${table.revisionId} is null and ${table.locale} in ('en', 'ar'))
         or (${table.jobType} in ('password_recovery', 'invitation', 'email_change', 'email_notice') and ${table.submissionId} is null and ${table.revisionId} is null and ${table.locale} in ('en', 'ar'))
       )`,
     ),

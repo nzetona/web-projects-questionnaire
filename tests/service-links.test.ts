@@ -218,6 +218,7 @@ describe("service direct links and slugs", () => {
       attempt,
       authRateLimit,
       downloadGrant,
+      emailJob,
       estimateDismissal,
       estimateGeneration,
       estimateLine,
@@ -248,6 +249,9 @@ describe("service direct links and slugs", () => {
       await db
         .delete(projectActivity)
         .where(inArray(projectActivity.submissionId, createdSubmissionIds));
+      await db
+        .delete(emailJob)
+        .where(inArray(emailJob.submissionId, createdSubmissionIds));
       await db
         .delete(downloadGrant)
         .where(inArray(downloadGrant.submissionId, createdSubmissionIds));

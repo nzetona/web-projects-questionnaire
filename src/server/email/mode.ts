@@ -17,6 +17,12 @@ export function emailReplyToAddress(): string | undefined {
   return value || undefined;
 }
 
+export function teamNotifyEmail(): string | undefined {
+  const value = process.env.TEAM_NOTIFY_EMAIL?.trim().toLowerCase() ?? "";
+  if (value.length === 0 || value.length > 255 || !/^[^\s@]+@[^\s@]+$/.test(value)) return undefined;
+  return value;
+}
+
 export function isLiveEmailConfigured(): boolean {
   return Boolean(process.env.RESEND_API_KEY?.trim() && process.env.EMAIL_FROM?.trim());
 }
