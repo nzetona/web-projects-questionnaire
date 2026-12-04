@@ -11,7 +11,7 @@ import { prepareAccountEmail } from "../auth/accounts.ts";
 import { preparePasswordResetEmail } from "../auth/password-reset.ts";
 import { appUrl } from "../auth/tokens.ts";
 import { renderAccountEmail } from "./account-message.ts";
-import { currentEmailMode, type EmailMode } from "./mode.ts";
+import { canQueueEmail, currentEmailMode, type EmailMode } from "./mode.ts";
 import { renderProposalEmail } from "./proposal-message.ts";
 import type { MailSender } from "./transport.ts";
 import { deliveryIsUncertain } from "./uncertain.ts";
@@ -143,7 +143,7 @@ export async function queueProposalEmail(
     if (!revision) return { kind: "not_found" as const };
     if (revision.status !== "approved") return { kind: "conflict" as const };
     if (mode === "disabled") return { kind: "disabled" as const };
-    if (mode === "live") return { kind: "unavailable" as const };
+    if (!canQueueEmail(mode)) return { kind: "unavailable" as const };
 
     const [existing] = await tx
       .select()
@@ -209,38 +209,35 @@ export async function queueProposalEmail(
 
 export async function recordEmailBounce(jobId: string) {
   const [job] = await db
-    .select({ id: emailJob.id, submissionId: emailJob.submissionId })
+    .select({
+      id: emailJob.id,
+      submissionId: emailJob.submissionId,
+      status: emailJob.status,
+      recipient: emailJob.recipient,
+    })
     .from(emailJob)
     .where(eq(emailJob.id, jobId))
     .limit(1);
   if (!job) return { kind: "not_found" as const };
-  await db.update(emailJob).set({ status: "bounced", updatedAt: new Date() }).where(eq(emailJob.id, jobId));
-  if (job.submissionId) {
-    const [recipient] = await db
-      .select({ recipient: emailJob.recipient })
-      .from(emailJob)
-      .where(eq(emailJob.id, jobId))
-      .limit(1);
-    await recordProjectActivity(db, {
-      submissionId: job.submissionId,
-      actorId: null,
-      kind: "email_bounced",
-      detail: { recipient: recipient?.recipient ?? null },
-    });
+  if (job.status !== "bounced") {
+    await db.update(emailJob).set({ status: "bounced", updatedAt: new Date() }).where(eq(emailJob.id, jobId));
+    if (job.submissionId) {
+      await recordProjectActivity(db, {
+        submissionId: job.submissionId,
+        actorId: null,
+        kind: "email_bounced",
+        detail: { recipient: job.recipient ?? null },
+      });
+    }
   }
   if (!job.submissionId) return { kind: "ok" as const, stage: "" };
 
-  const [before] = await db
+  const [submissionRow] = await db
     .select({ stage: submission.stage })
     .from(submission)
     .where(eq(submission.id, job.submissionId))
     .limit(1);
-  const [after] = await db
-    .select({ stage: submission.stage })
-    .from(submission)
-    .where(eq(submission.id, job.submissionId))
-    .limit(1);
-  return { kind: "ok" as const, stage: after?.stage ?? before?.stage ?? "" };
+  return { kind: "ok" as const, stage: submissionRow?.stage ?? "" };
 }
 
 /**
@@ -256,8 +253,7 @@ export async function recordEmailBounce(jobId: string) {
  * An open dispatch_token blocks automatic reclaim and admin retry. Admin confirmation that
  * the provider did not accept the message is not enough while that dispatch may still run;
  * the admin must also confirm the old dispatch has stopped (dispatchAbandoned). Claim tokens
- * alone do not provide exactly-once delivery. Live delivery stays unavailable until the
- * provider supports idempotent sends keyed by dispatch_token.
+ * are forwarded as provider Idempotency-Key values (keyed by dispatch_token) when sending live.
  */
 export async function runEmailWorker(input: {
   mode?: EmailMode;
@@ -267,7 +263,7 @@ export async function runEmailWorker(input: {
   hooks?: WorkerHooks;
 }) {
   const mode = input.mode ?? currentEmailMode();
-  if (mode !== "mailpit") return { claimed: 0, accepted: 0, failed: 0 };
+  if (mode !== "mailpit" && mode !== "live") return { claimed: 0, accepted: 0, failed: 0 };
 
   const claimMs = input.timing?.claimMs ?? DEFAULT_CLAIM_MS;
   const dispatchMs = input.timing?.dispatchMs ?? DEFAULT_DISPATCH_MS;
@@ -431,6 +427,8 @@ async function deliverOwnedJob(
       html: message.html,
       filename: message.filename,
       pdf,
+      idempotencyKey: claim.claimToken,
+      jobId: claim.id,
     });
   } catch (error) {
     await markFailedOwned(claim, `Uncertain delivery: ${failureText(error)}`, {
@@ -462,7 +460,13 @@ async function deliverPasswordReset(
   if (hooks?.beforeDispatch) await hooks.beforeDispatch(claim);
   if (!(await markUncertainOwned(claim, dispatchMs))) return "stale" as const;
   try {
-    await transport.send({ to: recipient, subject: prepared.subject, html: prepared.html });
+    await transport.send({
+      to: recipient,
+      subject: prepared.subject,
+      html: prepared.html,
+      idempotencyKey: claim.claimToken,
+      jobId: claim.id,
+    });
   } catch (error) {
     await markFailedOwned(claim, `Uncertain delivery: ${failureText(error)}`, { keepDispatch: true });
     return "failed" as const;
@@ -494,7 +498,13 @@ async function deliverAccountEmail(
   if (hooks?.beforeDispatch) await hooks.beforeDispatch(claim);
   if (!(await markUncertainOwned(claim, dispatchMs))) return "stale" as const;
   try {
-    await transport.send({ to: recipient, subject: message.subject, html: message.html });
+    await transport.send({
+      to: recipient,
+      subject: message.subject,
+      html: message.html,
+      idempotencyKey: claim.claimToken,
+      jobId: claim.id,
+    });
   } catch (error) {
     await markFailedOwned(claim, `Uncertain delivery: ${failureText(error)}`, { keepDispatch: true });
     return "failed" as const;

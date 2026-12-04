@@ -4,8 +4,7 @@ import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import type { ResultSetHeader } from "mysql2";
 import { db } from "../db/index.ts";
 import { account, accountAudit, accountToken, emailJob, session, submission, user } from "../db/schema.ts";
-import type { EmailMode } from "../email/mode.ts";
-import { currentEmailMode } from "../email/mode.ts";
+import { canQueueEmail, currentEmailMode, type EmailMode } from "../email/mode.ts";
 import { deliveryIsUncertain } from "../email/uncertain.ts";
 import { validPassword } from "./password-policy.ts";
 import { allowAttempt } from "./rate-limit.ts";
@@ -51,8 +50,8 @@ function deliveryLabel(status?: string) {
 
 function deliveryFor(mode: EmailMode): Delivery | null {
   if (mode === "disabled") return "disabled";
+  if (canQueueEmail(mode)) return "queued";
   if (mode === "live") return "unavailable";
-  if (mode === "mailpit") return "queued";
   return null;
 }
 

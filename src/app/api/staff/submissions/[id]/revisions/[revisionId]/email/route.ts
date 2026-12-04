@@ -1,4 +1,5 @@
 import { requireActiveSession } from "@/server/auth/access";
+import { scheduleLiveEmailDrain } from "@/server/email/drain";
 import { queueProposalEmail } from "@/server/email/outbox";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string; revisionId: string }> }) {
@@ -26,5 +27,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (result.kind === "conflict") return Response.json({ error: "conflict" }, { status: 409 });
   if (result.kind === "dispatch_active") return Response.json({ error: "dispatch_active" }, { status: 409 });
   if (result.kind === "confirmation_required") return Response.json({ error: "confirmation_required" }, { status: 409 });
+  if (result.job.status === "queued") scheduleLiveEmailDrain();
   return Response.json({ job: result.job });
 }

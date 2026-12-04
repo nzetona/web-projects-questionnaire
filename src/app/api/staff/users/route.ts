@@ -1,5 +1,6 @@
 import { listAccountAudit, inviteUser, listUsers } from "@/server/auth/accounts";
 import { requireActiveSession } from "@/server/auth/access";
+import { scheduleLiveEmailDrain } from "@/server/email/drain";
 
 function actor(session: { user: { id: string; role: "admin" | "staff" } }) {
   return { id: session.user.id, role: session.user.role };
@@ -34,5 +35,6 @@ export async function POST(request: Request) {
   if (result.kind === "conflict") return Response.json({ error: "conflict" }, { status: 409 });
   if (result.kind === "limited") return Response.json({ error: "limited" }, { status: 429 });
   if (result.kind !== "ok") return Response.json({ error: "invalid" }, { status: 422 });
+  if (result.delivery === "queued") scheduleLiveEmailDrain();
   return Response.json({ id: result.id, delivery: result.delivery }, { headers: { "Cache-Control": "private, no-store" } });
 }
