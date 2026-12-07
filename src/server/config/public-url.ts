@@ -93,7 +93,12 @@ export function explicitPublicAppUrl(): string | null {
   });
 }
 
-export function buildServiceLiveUrl(slug: string, baseUrl: string = publicBaseUrl()): string {
-  return `${baseUrl}/s/${encodeURIComponent(slug)}`;
+export function buildServiceLiveUrl(
+  slug: string,
+  baseUrl: string = publicBaseUrl(),
+  locale: "en" | "ar" = "en",
+): string {
+  const prefix = locale === "ar" ? "/ar" : "";
+  return `${baseUrl}${prefix}/s/${encodeURIComponent(slug)}`;
 }
 
