@@ -273,6 +273,34 @@ describe("pricing suggestions", () => {
     expect(printed).not.toContain("Secret retainer");
     expect(printed).not.toContain("777.77");
   });
+
+  it("treats pricing catalog items as global across services regardless of legacy serviceIds", () => {
+    const globalItem = item({
+      id: "global-brand",
+      serviceIds: [],
+      fixedAmount: "500.00",
+    });
+    const legacyItem = item({
+      id: "legacy-ecom",
+      serviceIds: ["ecommerce"],
+      fixedAmount: "250.00",
+    });
+    const built = buildSuggestions({
+      serviceId: "branding",
+      locale: "en",
+      rules: [
+        { id: "r-global", serviceId: "branding", questionId: "platform", operator: "option_eq", optionIds: ["shopify"], value: null, catalogItemId: "global-brand", enabled: true },
+        { id: "r-legacy", serviceId: "branding", questionId: "features", operator: "option_has", optionIds: ["payments"], value: null, catalogItemId: "legacy-ecom", enabled: true },
+      ],
+      questions,
+      applicableIds: new Set(["platform", "features"]),
+      answers: { platform: "shopify", features: ["payments"] },
+      catalog: [globalItem, legacyItem],
+      globalRate: "100.00",
+    });
+    expect(built.suggestions.map((line) => line.catalogItemId).sort()).toEqual(["global-brand", "legacy-ecom"]);
+    expect(built.reviews).toEqual([]);
+  });
 });
 
 describe("catalog and generated estimates", () => {
@@ -459,5 +487,51 @@ describe("catalog and generated estimates", () => {
     expect(remaining).toHaveLength(0);
     expect(await generateProjectEstimate(submissionId, null)).toMatchObject({ kind: "ok", repeated: true, created: 0 });
     expect(await db.select().from(estimateLine).where(eq(estimateLine.submissionId, submissionId))).toHaveLength(0);
+  });
+
+  it("creates global catalog items with empty serviceIds and returns the snapshot", async () => {
+    loadLocalEnv();
+    const { db } = await import("../src/server/db");
+    const { user } = await import("../src/server/db/schema");
+    const { createCatalogItem } = await import("../src/server/staff/catalog");
+
+    const now = new Date();
+    const adminId = randomUUID();
+    userIds.push(adminId);
+    await db.insert(user).values({
+      id: adminId,
+      name: "Global Catalog Admin",
+      email: `global-catalog-${adminId}@example.com`,
+      emailVerified: true,
+      role: "admin",
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const created = await createCatalogItem(
+      { id: adminId, role: "admin" },
+      {
+        internalName: "Brand Guidelines",
+        descriptionEn: "Brand identity book",
+        descriptionAr: "دليل الهوية البصرية",
+        serviceIds: [],
+        active: true,
+        pricingMethod: "fixed",
+        fixedAmount: "300",
+        billingFrequency: "once",
+        billingParty: "effective",
+        showOnProposal: true,
+      },
+    );
+    expect(created).toMatchObject({
+      kind: "ok",
+      item: {
+        internalName: "Brand Guidelines",
+        serviceIds: [],
+        fixedAmount: "300.00",
+        revision: 1,
+      },
+    });
+    if (created.kind === "ok") itemIds.push(created.id);
   });
 });

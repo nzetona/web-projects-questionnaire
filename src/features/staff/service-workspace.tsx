@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import {
   AlertTriangle,
@@ -30,7 +30,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useConfirmDialog } from "@/features/staff/confirm-dialog";
-import { OptionSelect } from "@/features/staff/option-select";
 import { EstimateRules } from "@/features/staff/estimate-rules";
 import {
   slugifyServiceName,
@@ -149,6 +148,50 @@ function MoveButtons({
   );
 }
 
+function ActiveToggle({
+  checked,
+  ariaLabel,
+  onCheckedChange,
+}: {
+  checked: boolean;
+  ariaLabel: string;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  const t = useTranslations("staff");
+  const id = useId();
+  return (
+    <div className="flex items-center gap-2">
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={ariaLabel}
+        onClick={() => onCheckedChange(!checked)}
+        className={cn(
+          "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+          checked ? "bg-primary" : "bg-input",
+        )}
+      >
+        <span
+          className={cn(
+            "pointer-events-none block size-4 rounded-full shadow-sm transition-transform",
+            checked
+              ? "translate-x-4 bg-background dark:bg-primary-foreground rtl:-translate-x-4"
+              : "translate-x-0 bg-background dark:bg-foreground",
+          )}
+        />
+      </button>
+      <label
+        htmlFor={id}
+        className="inline-block w-16 cursor-pointer whitespace-nowrap text-sm text-muted-foreground"
+      >
+        {checked ? t("active") : t("inactive")}
+      </label>
+    </div>
+  );
+}
+
 function RowMenu({ children }: { children: ReactNode }) {
   const t = useTranslations("staff");
   return (
@@ -211,7 +254,7 @@ export function ServiceWorkspace({
   const concept = copy(definition.serviceLabel, locale);
   const [serviceId, setServiceId] = useState<string | null>(initialServiceId ?? null);
   const [creating, setCreating] = useState(false);
-  const [stage, setStage] = useState<WizardStage>("steps");
+  const [stage, setStage] = useState<WizardStage>("details");
 
   const reservedSlugs = useMemo(() => {
     const taken = new Set<string>(slugRecords.map((record) => record.slug));
@@ -242,7 +285,7 @@ export function ServiceWorkspace({
     setPrevInitialId(initialServiceId);
     setServiceId(initialServiceId);
     setCreating(false);
-    setStage("steps");
+    setStage("details");
   }
 
   function startCreate() {
@@ -254,13 +297,13 @@ export function ServiceWorkspace({
   function openService(id: string) {
     setCreating(false);
     setServiceId(id);
-    setStage("steps");
+    setStage("details");
   }
 
   function closeWorkspace() {
     setCreating(false);
     setServiceId(null);
-    setStage("steps");
+    setStage("details");
     onDetailsDirtyChange?.(false);
   }
 
@@ -417,7 +460,7 @@ function ServicesList({
           <TableHeader>
             <TableRow className="bg-muted/30 hover:bg-muted/30">
               <TableHead className="w-[22%]">{t("nameColumn")}</TableHead>
-              <TableHead>{t("activeStatus")}</TableHead>
+              <TableHead className="w-36">{t("activeStatus")}</TableHead>
               <TableHead>{t("stepCount")}</TableHead>
               <TableHead>{t("questionCount")}</TableHead>
               <TableHead>{t("completeness")}</TableHead>
@@ -453,8 +496,19 @@ function ServicesList({
                       ) : null}
                     </div>
                   </TableCell>
-                  <TableCell className={cellClass}>
-                    <Badge variant={type.active ? "default" : "secondary"}>{type.active ? t("active") : t("inactive")}</Badge>
+                  <TableCell className={`w-36 ${cellClass}`}>
+                    <ActiveToggle
+                      checked={type.active}
+                      ariaLabel={`${copy(type.label, locale)} — ${type.active ? t("active") : t("inactive")}`}
+                      onCheckedChange={(nextActive) =>
+                        onChange({
+                          ...definition,
+                          services: definition.services.map((item) =>
+                            item.id === type.id ? { ...item, active: nextActive } : item,
+                          ),
+                        })
+                      }
+                    />
                   </TableCell>
                   <TableCell className={cellClass}>{stats.steps}</TableCell>
                   <TableCell className={cellClass}>{stats.questions}</TableCell>
@@ -656,7 +710,6 @@ function ServiceEditor({
   const [slug, setSlug] = useState<string>(service?.slug ?? "");
   const [slugTouched, setSlugTouched] = useState<boolean>(!creating);
   const [active, setActive] = useState(service?.active ?? false);
-  const [companyId, setCompanyId] = useState(serviceId ? definition.systemBindings.companyNameQuestionId[serviceId] ?? "" : "");
   const [detailsError, setDetailsError] = useState<{ field: ServiceDetailsValidationField; message: string } | null>(null);
   const [copyOpen, setCopyOpen] = useState<{ stepId: string } | null>(null);
   const [copiedLive, setCopiedLive] = useState(false);
@@ -669,11 +722,9 @@ function ServiceEditor({
     setSlug(service?.slug ?? "");
     setSlugTouched(!creating);
     setActive(service?.active ?? false);
-    setCompanyId(serviceId ? definition.systemBindings.companyNameQuestionId[serviceId] ?? "" : "");
     setDetailsError(null);
   }
 
-  const flow = serviceId ? definition.flows.find((item) => item.serviceId === serviceId) : null;
   const stats = serviceId ? serviceCompleteness(definition, serviceId) : { steps: 0, questions: 0, issues: [] as string[] };
 
   const publishedService =
@@ -704,7 +755,7 @@ function ServiceEditor({
   const detailsDirty = isServiceDetailsDirty(
     definition,
     { creating, serviceId },
-    { label, description, slug, active, companyId },
+    { label, description, slug, active },
   );
 
   useEffect(() => {
@@ -758,7 +809,7 @@ function ServiceEditor({
     const result = applyServiceDetailsToDefinition(
       definition,
       { creating, serviceId, slugRecords, reservedSlugs },
-      { label, description, slug, active, companyId },
+      { label, description, slug, active },
     );
     if (!result.ok) {
       setDetailsError({ field: result.field, message: commitErrorMessage(result) });
@@ -831,7 +882,7 @@ function ServiceEditor({
     const result = applyServiceDetailsToDefinition(
       definition,
       { creating, serviceId, slugRecords, reservedSlugs },
-      { label, description, slug, active, companyId },
+      { label, description, slug, active },
     );
     if (result.ok) {
       if (result.changed) onChange(result.definition);
@@ -1100,35 +1151,20 @@ function ServiceEditor({
               }}
             />
           </Label>
-          {!creating ? (
-            <Label className={fieldLabelClass}>
-              {t("companyQuestion")}
-              <OptionSelect
-                label={t("companyQuestion")}
-                className="w-full"
-                value={companyId || "none"}
-                onValueChange={(value) => setCompanyId(value === "none" ? "" : value)}
-                options={[
-                  { value: "none", label: t("noCompany") },
-                  ...(flow?.steps.flatMap((step) =>
-                    questionsInOrder(definition, serviceId!, step.stepId).map((item) => ({
-                      value: item.id,
-                      label: copy(item.label, locale),
-                    })),
-                  ) ?? []),
-                ]}
+          {creating ? (
+            <p className="rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+              {t("startsInactive", { label: concept })}
+            </p>
+          ) : (
+            <div className="grid gap-1.5">
+              <span className="text-sm font-medium">{t("activeStatus")}</span>
+              <ActiveToggle
+                checked={active}
+                ariaLabel={`${t("activeStatus")} — ${active ? t("active") : t("inactive")}`}
+                onCheckedChange={setActive}
               />
-            </Label>
-          ) : null}
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={creating ? false : active}
-              disabled={creating}
-              onChange={(event) => setActive(event.target.checked)}
-            />
-            {creating ? t("startsInactive", { label: concept }) : active ? t("active") : t("inactive")}
-          </label>
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={() => saveDetailsAndStay(creating ? "steps" : undefined)}>
               {creating ? t("wizardNextSteps") : t("saveQuestion")}
@@ -1239,6 +1275,7 @@ function ServiceOutline({
   } | null>(null);
 
   const steps = flow?.steps ?? [];
+  const companyQuestionId = definition.systemBindings.companyNameQuestionId[serviceId];
   const [reorderingState, setReorderingState] = useState<{
     serviceId: string;
     stepId: string;
@@ -1650,11 +1687,15 @@ function ServiceOutline({
                         const places = readPlacements(definition, question.id);
                         const rules = places.reduce((total, place) => total + conditionRuleCount(place.visibleWhen), 0);
                         const placeIssue = conditionIssues.find((i) => i.questionId === question.id && i.stepId === placement.stepId);
+                        const isProjectName = question.id === companyQuestionId;
                         return (
                           <div key={question.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2">
                             <div className="grid gap-1">
                               <div className="flex flex-wrap items-center gap-2">
                                 <p className="font-medium">{copy(question.label, locale) || question.id}</p>
+                                {isProjectName ? (
+                                  <Badge variant="outline">{t("projectNameBadge")}</Badge>
+                                ) : null}
                                 {placeIssue ? (
                                   <span
                                     className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
@@ -1679,6 +1720,24 @@ function ServiceOutline({
                                 {t("edit")}
                               </Button>
                               <RowMenu>
+                                {question.type === "short_text" && question.active !== false && !isProjectName ? (
+                                  <DropdownMenuItem
+                                    onSelect={() =>
+                                      onChange({
+                                        ...definition,
+                                        systemBindings: {
+                                          ...definition.systemBindings,
+                                          companyNameQuestionId: {
+                                            ...definition.systemBindings.companyNameQuestionId,
+                                            [serviceId]: question.id,
+                                          },
+                                        },
+                                      })
+                                    }
+                                  >
+                                    {t("setAsProjectName")}
+                                  </DropdownMenuItem>
+                                ) : null}
                                 {question.active === false ? (
                                   <DropdownMenuItem onSelect={() => handleReactivateQuestion(question.id)}>
                                     {t("reactivateQuestion")}

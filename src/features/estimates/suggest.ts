@@ -311,17 +311,6 @@ export function buildSuggestions(input: {
       });
       continue;
     }
-    if (!group.item.serviceIds.includes(input.serviceId)) {
-      reviews.push({
-        key: `catalog:${catalogItemId}:catalog_service`,
-        questionId: group.sources[0]?.questionId ?? null,
-        catalogItemId,
-        reason: "catalog_service",
-        label: group.item.internalName,
-        answer: group.sources[0]?.answer ?? null,
-      });
-      continue;
-    }
     const priced = priceCatalogItem(group.item, input.globalRate);
     if (!priced.ok) {
       reviews.push({

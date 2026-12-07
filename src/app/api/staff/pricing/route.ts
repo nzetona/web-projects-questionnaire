@@ -10,7 +10,7 @@ function readInput(body: unknown): CatalogInput | null {
   if (!body || typeof body !== "object") return null;
   const row = body as Record<string, unknown>;
   if (typeof row.internalName !== "string" || typeof row.descriptionEn !== "string" || typeof row.descriptionAr !== "string") return null;
-  if (!Array.isArray(row.serviceIds) || row.serviceIds.some((item) => typeof item !== "string")) return null;
+  if (row.serviceIds !== undefined && (!Array.isArray(row.serviceIds) || row.serviceIds.some((item) => typeof item !== "string"))) return null;
   if (typeof row.active !== "boolean" || typeof row.showOnProposal !== "boolean") return null;
   if (!isPricingMethod(row.pricingMethod) || !isBillingFrequency(row.billingFrequency) || !isBillingParty(row.billingParty)) return null;
   const optional = (value: unknown) => (value === undefined || value === null ? null : typeof value === "string" ? value : undefined);
@@ -23,7 +23,7 @@ function readInput(body: unknown): CatalogInput | null {
     internalName: row.internalName,
     descriptionEn: row.descriptionEn,
     descriptionAr: row.descriptionAr,
-    serviceIds: row.serviceIds,
+    serviceIds: row.serviceIds ?? [],
     active: row.active,
     pricingMethod: row.pricingMethod,
     defaultHours,
