@@ -105,7 +105,6 @@ export function EstimateLines({
   differsFromApproved,
   requirements,
   catalog,
-  serviceId,
 }: {
   projectId: string;
   lines: EstimateLineView[];
@@ -113,7 +112,6 @@ export function EstimateLines({
   differsFromApproved: boolean;
   requirements: BriefAnswer[];
   catalog: CatalogSnapshot[];
-  serviceId: string;
 }) {
   const t = useTranslations("staff");
   const locale = useLocale() === "ar" ? "ar" : "en";
@@ -377,7 +375,7 @@ export function EstimateLines({
 
   const catalogOptions = (() => {
     const filtered = catalog
-      .filter((item) => item.active && !item.archived && (item.serviceIds.length === 0 || item.serviceIds.includes(serviceId)))
+      .filter((item) => item.active && !item.archived)
       .map((item) => ({ value: item.id, label: item.internalName }));
     if (draft && draft.catalogItemId !== "custom" && !filtered.some((option) => option.value === draft.catalogItemId)) {
       const existingItem = catalog.find((item) => item.id === draft.catalogItemId);

@@ -225,7 +225,31 @@ export function addService(
     active: false,
     order: Math.max(0, ...definition.services.map((type) => type.order)) + 1,
   });
-  next.flows.push({ serviceId: id, steps: [] });
+  const stepId = createStepId();
+  const questionId = createQuestionId();
+  next.steps.push({
+    id: stepId,
+    title: { en: "About your project", ar: "عن مشروعك" },
+    role: "middle",
+  });
+  next.questions.push({
+    id: questionId,
+    type: "short_text",
+    required: true,
+    label: { en: "Company or project name", ar: "اسم الشركة أو المشروع" },
+    eligibleForEstimateRules: false,
+    active: true,
+  });
+  next.flows.push({
+    serviceId: id,
+    steps: [
+      {
+        stepId,
+        questions: [{ questionId, visibleWhen: { op: "always" } }],
+      },
+    ],
+  });
+  next.systemBindings.companyNameQuestionId[id] = questionId;
   return next;
 }
 

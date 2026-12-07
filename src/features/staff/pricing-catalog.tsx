@@ -98,19 +98,16 @@ function RowMenu({ children }: { children: ReactNode }) {
 export function PricingCatalog({
   hourlyRate,
   items,
-  services,
   rules,
 }: {
   hourlyRate: string | null;
   items: CatalogSnapshot[];
-  services: { id: string; label: Localized }[];
   rules: CatalogRuleReference[];
 }) {
   const t = useTranslations("staff");
   const locale = useLocale() === "ar" ? "ar" : "en";
   const router = useRouter();
   const [query, setQuery] = useState("");
-  const [serviceId, setServiceId] = useState("all");
   const [status, setStatus] = useState("default");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -145,7 +142,6 @@ export function PricingCatalog({
     const needle = query.trim().toLowerCase();
     return items.filter((item) => {
       const matchesQuery = !needle || [item.internalName, item.description.en, item.description.ar].join(" ").toLowerCase().includes(needle);
-      const matchesService = serviceId === "all" || item.serviceIds.includes(serviceId);
       const matchesStatus =
         status === "all"
           ? true
@@ -156,15 +152,10 @@ export function PricingCatalog({
               : status === "archived"
                 ? item.archived
                 : !item.archived;
-      return matchesQuery && matchesService && matchesStatus;
+      return matchesQuery && matchesStatus;
     });
-  }, [items, query, serviceId, status]);
+  }, [items, query, status]);
   const visible = pageSlice(filtered, page, pageSize);
-
-  function serviceName(id: string) {
-    const service = services.find((item) => item.id === id);
-    return service ? copy(service.label, locale) : id;
-  }
 
   function ruleCountLabel(count: number) {
     return count === 1 ? t("catalogRuleOne") : t("catalogRuleMany", { count });
@@ -203,7 +194,7 @@ export function PricingCatalog({
 
   async function saveItem() {
     if (!draft) return;
-    if (!draft.internalName.trim() || !draft.description.en.trim() || !draft.description.ar.trim() || draft.serviceIds.length === 0) {
+    if (!draft.internalName.trim() || !draft.description.en.trim() || !draft.description.ar.trim()) {
       setSection("details");
       setNotice(t("catalogRequired"));
       return;
@@ -388,15 +379,6 @@ export function PricingCatalog({
               }}
             />
             <OptionSelect
-              label={t("allServices")}
-              value={serviceId}
-              onValueChange={(value) => {
-                setServiceId(value);
-                setPage(1);
-              }}
-              options={[{ value: "all", label: t("allServices") }, ...services.map((service) => ({ value: service.id, label: copy(service.label, locale) }))]}
-            />
-            <OptionSelect
               label={t("allStatuses")}
               value={status}
               onValueChange={(value) => {
@@ -414,11 +396,10 @@ export function PricingCatalog({
           </>
         }
       >
-        <Table className="min-w-[980px]">
+        <Table className="min-w-[840px]">
           <TableHeader>
             <TableRow className="bg-muted/30 hover:bg-muted/30">
-              <TableHead className="w-[24%]">{t("catalogColumnItem")}</TableHead>
-              <TableHead>{t("catalogColumnServices")}</TableHead>
+              <TableHead className="w-[28%]">{t("catalogColumnItem")}</TableHead>
               <TableHead>{t("catalogColumnPricing")}</TableHead>
               <TableHead>{t("lineAmount")}</TableHead>
               <TableHead>{t("catalogColumnFrequency")}</TableHead>
@@ -433,19 +414,12 @@ export function PricingCatalog({
               const liveRules = itemRules.filter((rule) => rule.scope === "live");
               return (
                 <TableRow key={item.id} className={rowClass}>
-                  <TableCell className={`w-[24%] ${cellClass}`}>
+                  <TableCell className={`w-[28%] ${cellClass}`}>
                     <p className="line-clamp-2 font-medium">{item.internalName}</p>
                     <p className="line-clamp-2 text-sm text-muted-foreground">{copy(item.description, locale)}</p>
                     <Button type="button" size="sm" variant="link" className="h-auto px-0" onClick={() => setInspect(item)}>
                       {ruleCountLabel(liveRules.length)}
                     </Button>
-                  </TableCell>
-                  <TableCell className={cellClass}>
-                    <div className="flex flex-wrap gap-1">
-                      {item.serviceIds.map((id) => (
-                        <Badge key={id} variant="outline">{serviceName(id)}</Badge>
-                      ))}
-                    </div>
                   </TableCell>
                   <TableCell className={cellClass}>
                     <div className="grid gap-1">
@@ -526,25 +500,6 @@ export function PricingCatalog({
                     <Field label={t("descriptionArabic")} required>
                       <Textarea dir="rtl" rows={3} value={draft.description.ar} onChange={(event) => setDraft({ ...draft, description: { ...draft.description, ar: event.target.value } })} />
                     </Field>
-                    <fieldset className="grid gap-2">
-                      <legend className="text-sm font-medium">{t("applicableServices")} <span className="text-destructive">*</span></legend>
-                      {services.map((service) => (
-                        <label key={service.id} className="flex items-center gap-2 text-sm">
-                          <input
-                            type="checkbox"
-                            className="size-4"
-                            checked={draft.serviceIds.includes(service.id)}
-                            onChange={(event) =>
-                              setDraft({
-                                ...draft,
-                                serviceIds: event.target.checked ? [...draft.serviceIds, service.id] : draft.serviceIds.filter((id) => id !== service.id),
-                              })
-                            }
-                          />
-                          {copy(service.label, locale)}
-                        </label>
-                      ))}
-                    </fieldset>
                     <p className="text-sm text-muted-foreground">{t("catalogNotConnected")}</p>
                   </>
                 ) : null}

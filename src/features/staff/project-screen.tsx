@@ -119,7 +119,7 @@ export function ProjectScreen({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="grid gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight lg:text-2xl">{project.projectName || t("unnamed")}</h1>
+            <h1 className="text-xl font-bold tracking-tight lg:text-2xl">{project.projectName || project.contactName || t("unnamed")}</h1>
             <Badge variant="secondary">{stageLabel(project.stage)}</Badge>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -173,7 +173,6 @@ export function ProjectScreen({
             differsFromApproved={differsFromApproved}
             requirements={requirements}
             catalog={catalog}
-            serviceId={project.serviceId}
           />
         </>
       ) : null}

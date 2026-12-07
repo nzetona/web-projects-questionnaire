@@ -12,7 +12,6 @@ export type ServiceDetailsInput = {
   description: Localized;
   slug: string;
   active: boolean;
-  companyId: string;
 };
 
 export type ServiceDetailsValidationField =
@@ -76,24 +75,20 @@ export function isServiceDetailsDirty(
         input.label.ar.trim() ||
         input.description.en.trim() ||
         input.description.ar.trim() ||
-        input.slug.trim() ||
-        input.companyId,
+        input.slug.trim(),
     );
   }
   const existing = params.serviceId
     ? definition.services.find((item) => item.id === params.serviceId)
     : null;
   if (!existing) return false;
-  const existingCompanyId =
-    definition.systemBindings.companyNameQuestionId[existing.id] ?? "";
   return (
     existing.label.en !== input.label.en ||
     existing.label.ar !== input.label.ar ||
     existing.description.en !== input.description.en ||
     existing.description.ar !== input.description.ar ||
     (existing.slug ?? "") !== input.slug.trim() ||
-    existing.active !== input.active ||
-    existingCompanyId !== input.companyId
+    existing.active !== input.active
   );
 }
 
@@ -154,9 +149,6 @@ export function applyServiceDetailsToDefinition(
     if (!created) {
       return { ok: false, field: "label.en", code: "required" };
     }
-    if (input.companyId) {
-      next.systemBindings.companyNameQuestionId[created.id] = input.companyId;
-    }
     return {
       ok: true,
       changed: true,
@@ -188,12 +180,6 @@ export function applyServiceDetailsToDefinition(
     };
   }
 
-  const companyNameQuestionId = {
-    ...definition.systemBindings.companyNameQuestionId,
-  };
-  if (input.companyId) companyNameQuestionId[existing.id] = input.companyId;
-  else delete companyNameQuestionId[existing.id];
-
   const next: QuestionnaireV2 = {
     ...definition,
     services: definition.services.map((item) =>
@@ -207,10 +193,6 @@ export function applyServiceDetailsToDefinition(
           }
         : item,
     ),
-    systemBindings: {
-      ...definition.systemBindings,
-      companyNameQuestionId,
-    },
   };
   return {
     ok: true,

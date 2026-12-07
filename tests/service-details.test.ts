@@ -53,7 +53,6 @@ describe("service details state and direct commit", () => {
       description: { ...biz.description },
       slug: biz.slug ?? "",
       active: biz.active,
-      companyId: v2.systemBindings.companyNameQuestionId.business ?? "",
     };
 
     expect(
@@ -83,12 +82,6 @@ describe("service details state and direct commit", () => {
         active: !cleanInput.active,
       }),
     ).toBe(true);
-    expect(
-      isServiceDetailsDirty(v2, { creating: false, serviceId: "business" }, {
-        ...cleanInput,
-        companyId: "",
-      }),
-    ).toBe(true);
 
     // Creating mode
     const emptyCreate: ServiceDetailsInput = {
@@ -96,7 +89,6 @@ describe("service details state and direct commit", () => {
       description: { en: "", ar: "" },
       slug: "",
       active: false,
-      companyId: "",
     };
     expect(isServiceDetailsDirty(v2, { creating: true, serviceId: null }, emptyCreate)).toBe(false);
     expect(
@@ -165,11 +157,7 @@ describe("service details state and direct commit", () => {
     if (cloned.kind !== "ok") return;
 
     const currentDef = cloned.draft.definition;
-    const altQuestionId =
-      currentDef.flows
-        .find((f) => f.serviceId === "business")
-        ?.steps.flatMap((s) => s.questions)
-        .find((q) => q.questionId !== "b_name")?.questionId ?? "b_name";
+    const previousBizCompanyId = currentDef.systemBindings.companyNameQuestionId.business;
 
     // Invalid Details return field-specific error without mutating draft
     const invalidCommit = applyServiceDetailsToDefinition(
@@ -185,7 +173,6 @@ describe("service details state and direct commit", () => {
         description: { en: "Desc", ar: "وصف" },
         slug: "corporate-sites",
         active: true,
-        companyId: altQuestionId,
       },
     );
     expect(invalidCommit).toEqual({ ok: false, field: "label.en", code: "required" });
@@ -204,7 +191,6 @@ describe("service details state and direct commit", () => {
         description: { en: "Updated corporate description", ar: "وصف محدث للشركات" },
         slug: "corporate-platforms",
         active: false,
-        companyId: altQuestionId,
       },
     );
     expect(editCommit.ok).toBe(true);
@@ -231,10 +217,10 @@ describe("service details state and direct commit", () => {
     expect(reloadedBiz?.slug).toBe("corporate-platforms");
     expect(reloadedBiz?.active).toBe(false);
     expect(reloadedAfterEdit.draft.definition.systemBindings.companyNameQuestionId.business).toBe(
-      altQuestionId,
+      previousBizCompanyId,
     );
 
-    // Create a brand new service with blank slug -> auto-slug, reserve collision, immediate save -> reload
+    // Create a brand new service with blank slug -> auto-slug, starter step + project name question, immediate save -> reload
     const createCommit = applyServiceDetailsToDefinition(
       reloadedAfterEdit.draft.definition,
       {
@@ -248,7 +234,6 @@ describe("service details state and direct commit", () => {
         description: { en: "iOS and Android app", ar: "تطبيق أيفون وأندرويد" },
         slug: "",
         active: false,
-        companyId: "",
       },
     );
     expect(createCommit.ok).toBe(true);
@@ -276,6 +261,22 @@ describe("service details state and direct commit", () => {
     });
     expect(createdSvc?.slug).toBe("mobile-app-2");
     expect(createdSvc?.active).toBe(false);
+
+    const createdFlow = reloadedAfterCreate.draft.definition.flows.find(
+      (f) => f.serviceId === createCommit.serviceId,
+    );
+    expect(createdFlow?.steps).toHaveLength(1);
+    const starterStepId = createdFlow?.steps[0]?.stepId;
+    const starterStep = reloadedAfterCreate.draft.definition.steps.find((s) => s.id === starterStepId);
+    expect(starterStep?.title).toEqual({ en: "About your project", ar: "عن مشروعك" });
+    const starterQId = createdFlow?.steps[0]?.questions[0]?.questionId;
+    const starterQ = reloadedAfterCreate.draft.definition.questions.find((q) => q.id === starterQId);
+    expect(starterQ?.type).toBe("short_text");
+    expect(starterQ?.required).toBe(true);
+    expect(starterQ?.label).toEqual({ en: "Company or project name", ar: "اسم الشركة أو المشروع" });
+    expect(
+      reloadedAfterCreate.draft.definition.systemBindings.companyNameQuestionId[createCommit.serviceId],
+    ).toBe(starterQId);
   });
 
   it("validates notice conditions inside editor questionIssues helper", () => {

@@ -350,7 +350,7 @@ export function InboxScreen({
               rows.map((row) => (
                 <TableRow key={row.id}>
                   <TableCell className="font-medium">{row.publicReference}</TableCell>
-                  <TableCell>{row.projectName || t("unnamed")}</TableCell>
+                  <TableCell>{row.projectName || row.contactName || t("unnamed")}</TableCell>
                   <TableCell>
                     <div className="grid">
                       <span>{row.contactName || t("unnamed")}</span>

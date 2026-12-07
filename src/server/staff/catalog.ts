@@ -30,7 +30,7 @@ export type CatalogInput = {
   internalName: string;
   descriptionEn: string;
   descriptionAr: string;
-  serviceIds: string[];
+  serviceIds?: string[];
   active: boolean;
   pricingMethod: PricingMethod;
   defaultHours?: string | null;
@@ -93,7 +93,7 @@ function prepared(input: CatalogInput) {
   const descriptionEn = input.descriptionEn.trim();
   const descriptionAr = input.descriptionAr.trim();
   const notes = input.internalNotes?.trim() ?? "";
-  const serviceIds = [...new Set(input.serviceIds.map((item) => item.trim()).filter(Boolean))];
+  const serviceIds = [...new Set((input.serviceIds ?? []).map((item) => item.trim()).filter(Boolean))];
   if (
     internalName.length === 0 ||
     internalName.length > 120 ||
@@ -101,7 +101,6 @@ function prepared(input: CatalogInput) {
     descriptionEn.length > 255 ||
     descriptionAr.length === 0 ||
     descriptionAr.length > 255 ||
-    serviceIds.length === 0 ||
     notes.length > NOTE_MAX
   ) {
     return { kind: "invalid" as const };
@@ -194,7 +193,13 @@ export async function createCatalogItem(actor: CatalogActor, input: CatalogInput
   await db.insert(pricingCatalogItem).values({ id, ...next.values, archived: false, revisionNumber: 1, createdAt: now, updatedAt: now });
   await writeRevision(id, 1, actor.id);
   await audit(actor.id, "catalog_created", id, { internalName: next.values.internalName });
-  return { kind: "ok" as const, id };
+  const item = catalogSnapshot({
+    id,
+    revisionNumber: 1,
+    ...next.values,
+    archived: false,
+  });
+  return { kind: "ok" as const, id, item };
 }
 
 export async function updateCatalogItem(actor: CatalogActor, itemId: string, input: CatalogInput, expectedRevision?: number) {

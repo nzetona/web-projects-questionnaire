@@ -29,7 +29,6 @@ async function PricingLoader() {
     loadQuestionnaireDraft(actor),
     listStoredQuestionnaireSources(),
   ]);
-  const services = source?.definition.services.map((service) => ({ id: service.id, label: service.label })) ?? [];
   const rules = catalogRuleUsage({
     live: source?.definition ?? null,
     draft: draft.kind === "ok" ? draft.draft.definition : null,
@@ -37,5 +36,5 @@ async function PricingLoader() {
       .filter((version) => version.id !== source?.versionId)
       .map((version) => ({ versionNumber: version.versionNumber, definition: version.definition })),
   });
-  return <PricingCatalog hourlyRate={catalog.hourlyRate} items={catalog.items} services={services} rules={rules} />;
+  return <PricingCatalog hourlyRate={catalog.hourlyRate} items={catalog.items} rules={rules} />;
 }
