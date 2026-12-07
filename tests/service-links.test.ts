@@ -41,6 +41,9 @@ import { POST as submitAttemptRoute } from "../src/app/api/attempts/submit/route
 import { POST as previewPdfRoute } from "../src/app/api/questionnaire-pdf/route";
 import { metadata as homeMetadata } from "../src/app/page";
 import { metadata as directServiceMetadata } from "../src/app/s/[slug]/page";
+import { metadata as arHomeMetadata } from "../src/app/ar/page";
+import { metadata as arDirectServiceMetadata } from "../src/app/ar/s/[slug]/page";
+import { localeFromPathname, localizePublicPathname } from "../src/features/questionnaire/locale-url";
 import robots from "../src/app/robots";
 import sitemap from "../src/app/sitemap";
 import { proxy } from "../src/proxy";
@@ -500,6 +503,17 @@ describe("service direct links and slugs", () => {
       "https://briefs.effective.ae/s/business-direct?utm=1",
     );
     expect(proxyRes.headers.get("cache-control")).toBe("no-store");
+
+    const arProxyRes = await proxy(
+      new NextRequest(`https://evil.attacker.example/ar/s/${baseBusinessSlug}?utm_source=wa`, {
+        headers: { host: "evil.attacker.example" },
+      }),
+    );
+    expect(arProxyRes.status).toBe(308);
+    expect(arProxyRes.headers.get("location")).toBe(
+      "https://briefs.effective.ae/ar/s/business-direct?utm_source=wa",
+    );
+    expect(arProxyRes.headers.get("cache-control")).toBe("no-store");
 
     // Draft reservation: ecommerce cannot claim historical slug "corp-flagship" or current "business-direct"
     const draft3 = await loadQuestionnaireDraft(admin);
@@ -1198,6 +1212,21 @@ describe("service direct links and slugs", () => {
     expect(robots()).toEqual({ rules: { userAgent: "*", allow: "/" } });
     expect(homeMetadata.robots).toEqual({ index: false, follow: false });
     expect(directServiceMetadata.robots).toEqual({ index: false, follow: false });
+    expect(arHomeMetadata.robots).toEqual({ index: false, follow: false });
+    expect(arDirectServiceMetadata.robots).toEqual({ index: false, follow: false });
+    expect(buildServiceLiveUrl("business", "https://example.com", "ar")).toBe(
+      "https://example.com/ar/s/business",
+    );
+    expect(localeFromPathname("/")).toBe("en");
+    expect(localeFromPathname("/s/business")).toBe("en");
+    expect(localeFromPathname("/ar")).toBe("ar");
+    expect(localeFromPathname("/ar/s/business")).toBe("ar");
+    expect(localeFromPathname("/staff/questionnaire")).toBeNull();
+    expect(localizePublicPathname("/", "ar")).toBe("/ar");
+    expect(localizePublicPathname("/ar", "en")).toBe("/");
+    expect(localizePublicPathname("/s/business", "ar")).toBe("/ar/s/business");
+    expect(localizePublicPathname("/ar/s/business", "en")).toBe("/s/business");
+    expect(localizePublicPathname("/staff/questionnaire", "ar")).toBe("/staff/questionnaire");
   });
 
   it("enforces service locks on custom selector IDs, strips cross-service answers, and blocks alias issuance & post-submit tampering", async () => {

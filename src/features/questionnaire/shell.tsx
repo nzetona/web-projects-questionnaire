@@ -304,9 +304,13 @@ export function PublicStatusFrame({
   );
 }
 
-export function QuestionnaireSkeleton() {
+export function QuestionnaireSkeleton({
+  locale = "en",
+}: {
+  locale?: Locale;
+} = {}) {
   return (
-    <PublicQuestionnaireShell locale="en">
+    <PublicQuestionnaireShell locale={locale}>
       <header className="border-b border-white/10 bg-[var(--pq-ink)]">
         <div className="mx-auto flex h-16 w-full max-w-[1240px] items-center px-5 sm:h-[88px] sm:px-10">
           <Image

@@ -15,6 +15,7 @@ import {
 import { FormChrome } from "./chrome";
 import { SubmissionConfirmation } from "./confirmation";
 import { formatAnswer } from "./format";
+import { localeFromPathname, syncPublicLocaleUrl } from "./locale-url";
 import {
   answersForFlowChange,
   noticeVisible,
@@ -632,6 +633,7 @@ export function QuestionnaireForm({
   definition,
   receipt,
   lockedServiceId = null,
+  initialLocale,
   preview = false,
   onStartNew,
 }: {
@@ -639,6 +641,7 @@ export function QuestionnaireForm({
   definition: Definition;
   receipt: SavedReceipt | null;
   lockedServiceId?: string | null;
+  initialLocale?: Locale;
   preview?: boolean;
   onStartNew?: () => void | Promise<void>;
 }) {
@@ -650,13 +653,25 @@ export function QuestionnaireForm({
     () => (preview ? null : readDraftState(versionId, scope)),
     [preview, versionId, scope],
   );
-  const [locale, setLocale] = useState<Locale>(() => initialDraft?.locale ?? "en");
+  const [locale, setLocale] = useState<Locale>(() => {
+    if (preview) return initialLocale ?? "en";
+    if (typeof window !== "undefined") {
+      const fromUrl = localeFromPathname(window.location.pathname);
+      if (fromUrl) return fromUrl;
+    }
+    return initialLocale ?? initialDraft?.locale ?? "en";
+  });
+
+  function handleLocaleChange(next: Locale) {
+    setLocale(next);
+    if (!preview) syncPublicLocaleUrl(next);
+  }
 
   return (
     <FormChrome locale={locale}>
       <QuestionnaireScreen
         locale={locale}
-        onLocaleChange={setLocale}
+        onLocaleChange={handleLocaleChange}
         definition={definition}
         versionId={versionId}
         lockedServiceId={lockedServiceId}

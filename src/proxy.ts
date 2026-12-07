@@ -8,12 +8,14 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const prefix = "/s/";
-  if (!request.nextUrl.pathname.startsWith(prefix)) {
+  const pathname = request.nextUrl.pathname;
+  const prefix = pathname.startsWith("/ar/s/") ? "/ar/s/" : "/s/";
+  if (!pathname.startsWith(prefix)) {
     return NextResponse.next();
   }
 
-  const rawSegment = request.nextUrl.pathname.slice(prefix.length);
+  const isArabic = prefix === "/ar/s/";
+  const rawSegment = pathname.slice(prefix.length);
   if (!rawSegment || rawSegment.includes("/")) {
     return NextResponse.next();
   }
@@ -34,10 +36,11 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  const locale = isArabic ? "ar" : "en";
   const base = explicitPublicAppUrl();
   const target = base
-    ? new URL(buildServiceLiveUrl(resolved.targetSlug, base))
-    : new URL(`/s/${encodeURIComponent(resolved.targetSlug)}`, request.url);
+    ? new URL(buildServiceLiveUrl(resolved.targetSlug, base, locale))
+    : new URL(`${isArabic ? "/ar" : ""}/s/${encodeURIComponent(resolved.targetSlug)}`, request.url);
   target.search = request.nextUrl.search;
   return NextResponse.redirect(target, {
     status: 308,
@@ -46,6 +49,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/s/:slug"],
+  matcher: ["/s/:slug", "/ar/s/:slug"],
 };
 

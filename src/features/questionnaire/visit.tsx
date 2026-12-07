@@ -12,6 +12,7 @@ import {
 } from "./attempt-client";
 import { FormChrome } from "./chrome";
 import { QuestionnaireForm } from "./form";
+import { syncPublicLocaleUrl } from "./locale-url";
 import { PublicStatusFrame, QuestionnaireSkeleton } from "./shell";
 import type { Locale } from "./types";
 import "./public-fonts";
@@ -29,11 +30,19 @@ function UnavailableContent() {
   );
 }
 
-export function UnavailableServiceView() {
-  const [locale, setLocale] = useState<Locale>("en");
+export function UnavailableServiceView({
+  initialLocale = "en",
+}: {
+  initialLocale?: Locale;
+} = {}) {
+  const [locale, setLocale] = useState<Locale>(initialLocale);
+  function handleLocaleChange(next: Locale) {
+    setLocale(next);
+    syncPublicLocaleUrl(next);
+  }
   return (
     <FormChrome locale={locale}>
-      <PublicStatusFrame locale={locale} onLocaleChange={setLocale}>
+      <PublicStatusFrame locale={locale} onLocaleChange={handleLocaleChange}>
         <UnavailableContent />
       </PublicStatusFrame>
     </FormChrome>
@@ -57,7 +66,13 @@ function LoadFailedContent({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-export function InactiveServiceVisit({ serviceId }: { serviceId: string }) {
+export function InactiveServiceVisit({
+  serviceId,
+  initialLocale = "en",
+}: {
+  serviceId: string;
+  initialLocale?: Locale;
+}) {
   const scope = useMemo<AttemptScope>(
     () => ({ kind: "service", serviceId }),
     [serviceId],
@@ -87,11 +102,11 @@ export function InactiveServiceVisit({ serviceId }: { serviceId: string }) {
   }, [scope]);
 
   if (state === "checking") {
-    return <QuestionnaireSkeleton />;
+    return <QuestionnaireSkeleton locale={initialLocale} />;
   }
 
   if (state === "unavailable" || !session) {
-    return <UnavailableServiceView />;
+    return <UnavailableServiceView initialLocale={initialLocale} />;
   }
 
   return (
@@ -100,6 +115,7 @@ export function InactiveServiceVisit({ serviceId }: { serviceId: string }) {
       definition={session.definition}
       receipt={session.receipt}
       lockedServiceId={session.lockedServiceId ?? serviceId}
+      initialLocale={initialLocale}
     />
   );
 }
@@ -107,9 +123,11 @@ export function InactiveServiceVisit({ serviceId }: { serviceId: string }) {
 export function QuestionnaireVisit({
   lockedServiceId = null,
   serviceSlug,
+  initialLocale = "en",
 }: {
   lockedServiceId?: string | null;
   serviceSlug?: string;
+  initialLocale?: Locale;
 }) {
   const scope = useMemo<AttemptScope>(
     () =>
@@ -122,7 +140,12 @@ export function QuestionnaireVisit({
   const [formKey, setFormKey] = useState(0);
   const [failed, setFailed] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
-  const [errorLocale, setErrorLocale] = useState<Locale>("en");
+  const [errorLocale, setErrorLocale] = useState<Locale>(initialLocale);
+
+  function handleErrorLocaleChange(next: Locale) {
+    setErrorLocale(next);
+    syncPublicLocaleUrl(next);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -162,13 +185,13 @@ export function QuestionnaireVisit({
   }
 
   if (unavailable) {
-    return <UnavailableServiceView />;
+    return <UnavailableServiceView initialLocale={initialLocale} />;
   }
 
   if (failed) {
     return (
       <FormChrome locale={errorLocale}>
-        <PublicStatusFrame locale={errorLocale} onLocaleChange={setErrorLocale}>
+        <PublicStatusFrame locale={errorLocale} onLocaleChange={handleErrorLocaleChange}>
           <LoadFailedContent onRetry={() => void startNew()} />
         </PublicStatusFrame>
       </FormChrome>
@@ -176,7 +199,7 @@ export function QuestionnaireVisit({
   }
 
   if (!session) {
-    return <QuestionnaireSkeleton />;
+    return <QuestionnaireSkeleton locale={initialLocale} />;
   }
 
   return (
@@ -186,6 +209,7 @@ export function QuestionnaireVisit({
       definition={session.definition}
       receipt={session.receipt}
       lockedServiceId={session.lockedServiceId ?? lockedServiceId}
+      initialLocale={initialLocale}
       onStartNew={startNew}
     />
   );
