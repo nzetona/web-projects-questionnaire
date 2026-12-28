@@ -9,9 +9,12 @@ import {
   ArrowUpDown,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Copy,
   Eye,
+  GitBranch,
   GripVertical,
   Link2,
   MoreHorizontal,
@@ -32,6 +35,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useConfirmDialog } from "@/features/staff/confirm-dialog";
 import { EstimateRules } from "@/features/staff/estimate-rules";
+import { catalogPriceSummary } from "@/features/estimates/catalog-display";
+import type { CatalogSnapshot } from "@/features/estimates/suggest";
 import {
   slugifyServiceName,
   type PublishedLinksSummary,
@@ -60,6 +65,7 @@ import {
 } from "@/features/questionnaire/ownership";
 import {
   cloneService,
+  estimateRulesOf,
   findDependencyOrderViolation,
   findVisibilityConditionIssues,
   questionDependencies,
@@ -469,7 +475,7 @@ function ServicesList({
               <TableHead>{t("stepCount")}</TableHead>
               <TableHead>{t("questionCount")}</TableHead>
               <TableHead>{t("completeness")}</TableHead>
-              <TableHead className="sticky end-0 bg-muted">{t("actions")}</TableHead>
+              <TableHead className="sticky end-0 w-px whitespace-nowrap bg-muted">{t("actions")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -524,7 +530,7 @@ function ServicesList({
                       <span className="text-sm text-muted-foreground">{stats.issues.join(" · ")}</span>
                     )}
                   </TableCell>
-                  <TableCell className={`sticky end-0 bg-card group-hover:bg-muted ${cellClass}`}>
+                  <TableCell className={`sticky end-0 w-px whitespace-nowrap bg-card group-hover:bg-muted ${cellClass}`}>
                     <div className="flex items-center justify-end gap-1">
                       <Button
                         type="button"
@@ -1003,9 +1009,11 @@ function ServiceEditor({
           >
             {t("saveDraftAndExit")}
           </Button>
-          <Button type="button" variant="outline" onClick={handlePreview}>
-            {t("previewDraft")}
-          </Button>
+          {!creating || (label.en.trim() && trimmedSlug && stats.steps > 0) ? (
+            <Button type="button" variant="outline" onClick={handlePreview}>
+              {t("previewDraft")}
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -1023,36 +1031,67 @@ function ServiceEditor({
         </div>
       ) : null}
 
-      <div className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg border bg-muted/60 p-1">
-        {stages.map((item) => {
-          const active = stage === item.id;
-          return (
-            <Button
-              key={item.id}
-              size="sm"
-              variant="ghost"
-              disabled={creating && item.id !== "details" && !serviceId}
-              className={cn(
-                "border transition-colors",
-                active
-                  ? "border-border/70 bg-card text-foreground shadow-xs hover:bg-card hover:text-foreground dark:border-white/10 dark:bg-secondary dark:hover:bg-secondary"
-                  : "border-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground dark:hover:bg-card/50",
-              )}
-              onClick={() => handleStageChange(item.id)}
-            >
-              {item.label}
-            </Button>
-          );
-        })}
-      </div>
+      {creating ? (
+        <ol className="flex flex-wrap items-center gap-x-2 gap-y-1" aria-label={t("wizardProgress")}>
+          {stages.map((item, index) => {
+            const active = stage === item.id;
+            const done = stages.findIndex((entry) => entry.id === stage) > index;
+            return (
+              <li
+                key={item.id}
+                aria-current={active ? "step" : undefined}
+                className={cn(
+                  "flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm",
+                  active ? "border-primary/50 bg-card font-semibold text-foreground" : "border-transparent text-muted-foreground",
+                )}
+              >
+                <span
+                  className={cn(
+                    "flex size-5 items-center justify-center rounded-full border text-xs",
+                    active ? "border-primary bg-primary text-primary-foreground" : done ? "border-primary text-primary" : "",
+                  )}
+                  aria-hidden="true"
+                >
+                  {done ? <Check className="size-3" /> : index + 1}
+                </span>
+                <span>{item.label}</span>
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+  <div className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg border bg-muted/60 p-1">
+          {stages.map((item) => {
+            const active = stage === item.id;
+            return (
+              <Button
+                key={item.id}
+                size="sm"
+                variant="ghost"
+                disabled={creating && item.id !== "details" && !serviceId}
+                className={cn(
+                  "border transition-colors",
+                  active
+                    ? "border-border/70 bg-card text-foreground shadow-xs hover:bg-card hover:text-foreground dark:border-white/10 dark:bg-secondary dark:hover:bg-secondary"
+                    : "border-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground dark:hover:bg-card/50",
+                )}
+                onClick={() => handleStageChange(item.id)}
+              >
+                {item.label}
+              </Button>
+            );
+          })}
+        </div>
+      )}
 
       {stage === "details" ? (
-        <div className="grid max-w-2xl gap-3 rounded-xl border bg-card p-4">
+        <div className="grid max-w-3xl gap-3 rounded-xl border bg-card p-4">
           {detailsError && detailsError.field !== "slug" ? (
             <p id={detailsErrorId} className="text-sm text-destructive" role="alert">
               {detailsError.message}
             </p>
           ) : null}
+          <div className="grid gap-3 md:grid-cols-2">
           <Label className={fieldLabelClass}>
             <span>
               {t("englishName")}
@@ -1088,24 +1127,34 @@ function ServiceEditor({
               }}
             />
           </Label>
+          </div>
           <div className="grid gap-1.5">
             <Label className={fieldLabelClass}>
               <span>
                 {t("serviceSlug")}
                 <span className="text-destructive"> *</span>
               </span>
-              <Input
-                dir="ltr"
-                value={slug}
-                placeholder="ecommerce"
-                aria-invalid={Boolean(slugValidationError || detailsError?.field === "slug") || undefined}
-                aria-describedby={slugValidationError || detailsError?.field === "slug" ? slugErrorId : undefined}
-                onChange={(event) => {
-                  setSlugTouched(true);
-                  setSlug(event.target.value);
-                  setDetailsError((prev) => (prev?.field === "slug" ? null : prev));
-                }}
-              />
+              <div className="flex" dir="ltr">
+                <span
+                  className="inline-flex items-center rounded-s-lg border border-e-0 bg-muted px-3 text-sm text-muted-foreground"
+                  aria-hidden="true"
+                >
+                  /s/
+                </span>
+                <Input
+                  dir="ltr"
+                  className="rounded-s-none"
+                  value={slug}
+                  placeholder="ecommerce"
+                  aria-invalid={Boolean(slugValidationError || detailsError?.field === "slug") || undefined}
+                  aria-describedby={slugValidationError || detailsError?.field === "slug" ? slugErrorId : undefined}
+                  onChange={(event) => {
+                    setSlugTouched(true);
+                    setSlug(event.target.value);
+                    setDetailsError((prev) => (prev?.field === "slug" ? null : prev));
+                  }}
+                />
+              </div>
             </Label>
             <p className="text-xs text-muted-foreground">
               {t("serviceSlugHelp", { slug: trimmedSlug || "service" })}
@@ -1155,6 +1204,7 @@ function ServiceEditor({
               ) : null}
             </div>
           ) : null}
+          <div className="grid gap-3 md:grid-cols-2">
           <Label className={fieldLabelClass}>
             <span>
               {t("englishDescription")}
@@ -1186,6 +1236,7 @@ function ServiceEditor({
               }}
             />
           </Label>
+          </div>
           {creating ? (
             <p className="rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
               {t("startsInactive", { label: concept })}
@@ -1202,11 +1253,19 @@ function ServiceEditor({
           )}
           <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={() => saveDetailsAndStay(creating ? "steps" : undefined)}>
-              {creating ? t("wizardNextSteps") : t("saveQuestion")}
+              {creating ? (
+                <>
+                  {t("wizardNext", { label: t("wizardNextSteps") })}
+                  <ChevronRight className="size-4 rtl:rotate-180" data-icon="inline-end" aria-hidden="true" />
+                </>
+              ) : (
+                t("saveQuestion")
+              )}
             </Button>
             {!creating ? (
               <Button type="button" variant="outline" onClick={() => handleStageChange("steps")}>
                 {t("wizardNextSteps")}
+                <ChevronRight className="size-4 rtl:rotate-180" data-icon="inline-end" aria-hidden="true" />
               </Button>
             ) : null}
           </div>
@@ -1223,6 +1282,14 @@ function ServiceEditor({
           onCopy={(stepId) => setCopyOpen({ stepId })}
         />
       ) : null}
+      {creating && stage === "steps" && serviceId ? (
+        <WizardNav
+          backLabel={t("wizardBack")}
+          nextLabel={t("wizardNext", { label: t("wizardPricing") })}
+          onBack={() => handleStageChange("details")}
+          onNext={() => handleStageChange("pricing")}
+        />
+      ) : null}
 
       {stage === "pricing" && serviceId ? (
         <div className="grid gap-3">
@@ -1230,10 +1297,12 @@ function ServiceEditor({
           <EstimateRules definition={definition} locale={locale} onChange={onChange} serviceFilter={serviceId} />
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => handleStageChange("steps")}>
+              <ChevronLeft className="size-4 rtl:rotate-180" data-icon="inline-start" aria-hidden="true" />
               {t("wizardBack")}
             </Button>
             <Button type="button" onClick={() => handleStageChange("review")}>
-              {t("wizardNextReview")}
+              {t("wizardNext", { label: t("wizardNextReview") })}
+              <ChevronRight className="size-4 rtl:rotate-180" data-icon="inline-end" aria-hidden="true" />
             </Button>
           </div>
         </div>
@@ -1246,7 +1315,6 @@ function ServiceEditor({
           serviceId={serviceId}
           stats={stats}
           onStage={handleStageChange}
-          onPreview={handlePreview}
           onEditQuestion={onEditQuestion}
         />
       ) : null}
@@ -1269,6 +1337,33 @@ function ServiceEditor({
         ) : null}
       </Dialog>
       {confirm}
+    </div>
+  );
+}
+
+function WizardNav({
+  backLabel,
+  nextLabel,
+  onBack,
+  onNext,
+}: {
+  backLabel: string;
+  nextLabel?: string;
+  onBack: () => void;
+  onNext?: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" variant="outline" onClick={onBack}>
+        <ChevronLeft className="size-4 rtl:rotate-180" data-icon="inline-start" aria-hidden="true" />
+        {backLabel}
+      </Button>
+      {nextLabel && onNext ? (
+        <Button type="button" onClick={onNext}>
+          {nextLabel}
+          <ChevronRight className="size-4 rtl:rotate-180" data-icon="inline-end" aria-hidden="true" />
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -1339,6 +1434,60 @@ function ServiceOutline({
   const activeReorder = reorderingState && reorderingState.serviceId === serviceId ? reorderingState : null;
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dropSlot, setDropSlot] = useState<number | null>(null);
+  const outlineUid = useId();
+  const [moveState, setMoveState] = useState<{
+    questionId: string;
+    fromStepId: string;
+    targetStepId: string;
+    error?: string;
+  } | null>(null);
+
+  function stepDomId(stepId: string) {
+    return `${outlineUid}-step-${stepId}`;
+  }
+
+  function jumpToStep(stepId: string) {
+    setExpanded((current) => ({ ...current, [stepId]: true }));
+    requestAnimationFrame(() => {
+      const el = document.getElementById(stepDomId(stepId));
+      el?.scrollIntoView({ behavior: "smooth", block: "start" });
+      document.getElementById(`${stepDomId(stepId)}-toggle`)?.focus({ preventScroll: true });
+    });
+  }
+
+  function applyMoveToStep() {
+    if (!moveState || !flow) return;
+    const { questionId, fromStepId, targetStepId } = moveState;
+    if (fromStepId === targetStepId) return;
+    const source = flow.steps.find((s) => s.stepId === fromStepId);
+    const placementToMove = source?.questions.find((p) => p.questionId === questionId);
+    if (!source || !placementToMove) return;
+    const proposed = flow.steps.map((s) => {
+      if (s.stepId === fromStepId) return { ...s, questions: s.questions.filter((p) => p.questionId !== questionId) };
+      if (s.stepId === targetStepId) return { ...s, questions: [...s.questions, placementToMove] };
+      return s;
+    });
+    const violation = findDependencyOrderViolation(
+      definition,
+      serviceId,
+      [...definition.sharedLayout.initial, ...proposed, ...definition.sharedLayout.terminal],
+      locale,
+    );
+    if (violation) {
+      setMoveState({ ...moveState, error: violation.message });
+      return;
+    }
+    const next = structuredClone(definition);
+    const nextFlow = next.flows.find((f) => f.serviceId === serviceId);
+    const nextSource = nextFlow?.steps.find((s) => s.stepId === fromStepId);
+    const nextTarget = nextFlow?.steps.find((s) => s.stepId === targetStepId);
+    if (!nextSource || !nextTarget) return;
+    nextSource.questions = nextSource.questions.filter((p) => p.questionId !== questionId);
+    nextTarget.questions.push(structuredClone(placementToMove));
+    onChange(next);
+    setExpanded((current) => ({ ...current, [targetStepId]: true }));
+    setMoveState(null);
+  }
 
   function handleDrop(targetSlot: number) {
     if (draggedIndex === null || !activeReorder) return;
@@ -1462,21 +1611,55 @@ function ServiceOutline({
   return (
     <div className="grid gap-3">
       {steps.length === 0 ? <p className="text-sm text-muted-foreground">{t("emptyServiceSteps")}</p> : null}
-      <ul className="grid gap-2">
+      <div className={cn(steps.length > 1 && "xl:grid xl:grid-cols-[14rem_minmax(0,1fr)] xl:items-start xl:gap-4")}>
+      {steps.length > 1 ? (
+        <nav
+          aria-label={t("stepOutline")}
+          className="sticky top-4 hidden max-h-[calc(100vh-2rem)] overflow-y-auto rounded-xl border bg-card p-2 xl:block"
+        >
+          <p className="px-2 pb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("stepOutline")}</p>
+          <ol className="grid gap-0.5">
+            {steps.map((placement, index) => {
+              const step = definition.steps.find((item) => item.id === placement.stepId);
+              const count = questionsInOrder(definition, serviceId, placement.stepId).length;
+              return (
+                <li key={placement.stepId}>
+                  <button
+                    type="button"
+                    className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-start text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => jumpToStep(placement.stepId)}
+                  >
+                    <span className="tabular-nums text-muted-foreground">{index + 1}.</span>
+                    <span className="min-w-0 flex-1 truncate">{step ? copy(step.title, locale) : placement.stepId}</span>
+                    <span className="tabular-nums text-xs text-muted-foreground">{count}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+      ) : null}
+      <ul className="grid min-w-0 gap-2">
         {steps.map((placement, index) => {
           const step = definition.steps.find((item) => item.id === placement.stepId);
           const open = expanded[placement.stepId] ?? true;
           const questions = questionsInOrder(definition, serviceId, placement.stepId);
           const isReordering = activeReorder?.stepId === placement.stepId;
           return (
-            <li key={placement.stepId} className="rounded-xl border bg-card">
+            <li key={placement.stepId} id={stepDomId(placement.stepId)} className="scroll-mt-4 rounded-xl border bg-card">
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                 <button
                   type="button"
-                  className="flex items-center gap-2 text-start font-medium"
+                  id={`${stepDomId(placement.stepId)}-toggle`}
+                  className="flex items-center gap-2 rounded-md text-start font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-expanded={open}
+                  aria-controls={`${stepDomId(placement.stepId)}-body`}
+                  aria-label={`${open ? t("collapseStep") : t("expandStep")}: ${step ? copy(step.title, locale) : placement.stepId}`}
                   onClick={() => setExpanded((current) => ({ ...current, [placement.stepId]: !open }))}
                 >
-                  {open ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-md border bg-muted/40" aria-hidden="true">
+                    <ChevronRight className={cn("size-4 transition-transform rtl:rotate-180", open && "rotate-90 rtl:rotate-90")} />
+                  </span>
                   <span>
                     {step ? copy(step.title, locale) : placement.stepId} · {questions.length} {t("questionCount").toLowerCase()}
                   </span>
@@ -1497,6 +1680,22 @@ function ServiceOutline({
                     {t("edit")}
                   </Button>
                   <RowMenu>
+                    {questions.length >= 2 && !isReordering ? (
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          setExpanded((current) => ({ ...current, [placement.stepId]: true }));
+                          setReorderingState({
+                            serviceId,
+                            stepId: placement.stepId,
+                            questionIds: questions.map((q) => q.id),
+                            error: undefined,
+                          });
+                        }}
+                      >
+                        <ArrowUpDown className="size-4" aria-hidden="true" />
+                        {t("reorderQuestions")}
+                      </DropdownMenuItem>
+                    ) : null}
                     <DropdownMenuItem
                       onSelect={() => {
                         const result = tryDuplicateStep(definition, { serviceId, stepId: placement.stepId }, serviceId, { copyRules: true });
@@ -1555,7 +1754,7 @@ function ServiceOutline({
                 </div>
               </div>
               {open ? (
-                <div className="grid gap-2 border-t px-3 py-3">
+                <div id={`${stepDomId(placement.stepId)}-body`} className="grid gap-2 border-t px-3 py-3">
                   {isReordering ? (
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 p-2.5">
@@ -1574,7 +1773,7 @@ function ServiceOutline({
                             size="sm"
                             onClick={() => applyReordering(placement.stepId)}
                           >
-                            {t("applyOrder")}
+                            {t("applyToDraft")}
                           </Button>
                         </div>
                       </div>
@@ -1611,6 +1810,7 @@ function ServiceOutline({
                             return depQ ? copy(depQ.label, locale) : id;
                           });
 
+                          const laterDeps = deps.filter((id) => activeReorder.questionIds.indexOf(id) > qIndex);
                           const isDraggingThis = draggedIndex === qIndex;
                           const showLineAbove =
                             dropSlot === qIndex &&
@@ -1688,6 +1888,19 @@ function ServiceOutline({
                                         {t("dependsOn", { questions: depTitles.join(", ") })}
                                       </p>
                                     ) : null}
+                                    {laterDeps.length > 0 ? (
+                                      <p role="status" className="flex items-center gap-1 text-xs font-medium text-amber-800 dark:text-amber-300">
+                                        <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />
+                                        {t("reorderDependencyWarning", {
+                                          questions: laterDeps
+                                            .map((id) => {
+                                              const depQ = definition.questions.find((q) => q.id === id);
+                                              return depQ ? copy(depQ.label, locale) : id;
+                                            })
+                                            .join(", "),
+                                        })}
+                                      </p>
+                                    ) : null}
                                   </div>
                                 </div>
                                 <div className="flex items-center gap-1" onMouseDown={(e) => e.stopPropagation()}>
@@ -1747,6 +1960,11 @@ function ServiceOutline({
                         const rules = places.reduce((total, place) => total + conditionRuleCount(place.visibleWhen), 0);
                         const placeIssue = conditionIssues.find((i) => i.questionId === question.id && i.stepId === placement.stepId);
                         const isProjectName = question.id === companyQuestionId;
+                        const listPlacement = placement.questions.find((p) => p.questionId === question.id);
+                        const listDepTitles = questionDependencies(question, listPlacement).map((id) => {
+                          const depQ = definition.questions.find((q) => q.id === id);
+                          return depQ ? copy(depQ.label, locale) : id;
+                        });
                         return (
                           <div key={question.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2">
                             <div className="grid gap-1">
@@ -1767,7 +1985,18 @@ function ServiceOutline({
                                 {question.active === false ? (
                                   <Badge variant="muted">{t("statusInactive")}</Badge>
                                 ) : null}
+                                {listDepTitles.length > 0 || rules > 0 ? (
+                                  <Badge variant="outline" className="gap-1 text-xs">
+                                    <GitBranch className="size-3" aria-hidden="true" />
+                                    {t("conditionalBadge")}
+                                  </Badge>
+                                ) : null}
                               </div>
+                              {listDepTitles.length > 0 ? (
+                                <p className="text-xs text-muted-foreground">
+                                  {t("dependsOn", { questions: listDepTitles.join(", ") })}
+                                </p>
+                              ) : null}
                               <p className="text-sm text-muted-foreground">
                                 {answerTypeLabel(question.type, t)}
                                 {question.required ? ` · ${t("requiredField")}` : ""}
@@ -1795,6 +2024,21 @@ function ServiceOutline({
                                     }
                                   >
                                     {t("setAsProjectName")}
+                                  </DropdownMenuItem>
+                                ) : null}
+                                {steps.length > 1 ? (
+                                  <DropdownMenuItem
+                                    onSelect={() => {
+                                      const firstOther = steps.find((s) => s.stepId !== placement.stepId);
+                                      if (!firstOther) return;
+                                      setMoveState({
+                                        questionId: question.id,
+                                        fromStepId: placement.stepId,
+                                        targetStepId: firstOther.stepId,
+                                      });
+                                    }}
+                                  >
+                                    {t("moveToStep")}
                                   </DropdownMenuItem>
                                 ) : null}
                                 {question.active === false ? (
@@ -1861,6 +2105,7 @@ function ServiceOutline({
                         <Button
                           type="button"
                           size="sm"
+                          variant="secondary"
                           onClick={() => onEditQuestion(null, { serviceId, stepId: placement.stepId })}
                         >
                           <Plus className="size-3.5" data-icon="inline-start" />
@@ -1870,24 +2115,6 @@ function ServiceOutline({
                           <Copy className="size-3.5" data-icon="inline-start" />
                           {t("copyExistingQuestions")}
                         </Button>
-                        {questions.length >= 2 ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setReorderingState({
-                                serviceId,
-                                stepId: placement.stepId,
-                                questionIds: questions.map((q) => q.id),
-                                error: undefined,
-                              });
-                            }}
-                          >
-                            <ArrowUpDown className="size-3.5" data-icon="inline-start" />
-                            {t("reorderQuestions")}
-                          </Button>
-                        ) : null}
                       </div>
                     </>
                   )}
@@ -1897,6 +2124,7 @@ function ServiceOutline({
           );
         })}
       </ul>
+      </div>
       <Button type="button" variant="outline" className="w-fit" onClick={() => {
         const initial = { en: "", ar: "" };
         setAddingStep(true);
@@ -1946,6 +2174,50 @@ function ServiceOutline({
             >
               {t("saveQuestion")}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={moveState !== null} onOpenChange={(open) => { if (!open) setMoveState(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("moveToStepTitle")}</DialogTitle>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <Label className={fieldLabelClass}>
+              <span>{t("destinationStep")}</span>
+              <Select
+                value={moveState?.targetStepId ?? ""}
+                onValueChange={(value) => setMoveState((current) => (current ? { ...current, targetStepId: value, error: undefined } : current))}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {steps
+                    .filter((s) => s.stepId !== moveState?.fromStepId)
+                    .map((s) => {
+                      const st = definition.steps.find((item) => item.id === s.stepId);
+                      return (
+                        <SelectItem key={s.stepId} value={s.stepId}>
+                          {st ? copy(st.title, locale) : s.stepId}
+                        </SelectItem>
+                      );
+                    })}
+                </SelectContent>
+              </Select>
+            </Label>
+            {moveState?.error ? (
+              <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-sm font-medium text-destructive">
+                {moveState.error}
+              </div>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setMoveState(null)}>
+              {t("cancel")}
+            </Button>
+            <Button onClick={applyMoveToStep}>{t("moveQuestionAction")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -2697,7 +2969,6 @@ function ServiceReview({
   serviceId,
   stats,
   onStage,
-  onPreview,
   onEditQuestion,
 }: {
   definition: QuestionnaireV2;
@@ -2705,7 +2976,6 @@ function ServiceReview({
   serviceId: string;
   stats: { steps: number; questions: number; issues: string[] };
   onStage: (stage: WizardStage) => void;
-  onPreview: () => void;
   onEditQuestion: (
     question: QuestionDefinition | null,
     options?: { tab?: DialogTab; serviceId?: string; stepId?: string },
@@ -2714,19 +2984,68 @@ function ServiceReview({
   const t = useTranslations("staff");
   const service = definition.services.find((item) => item.id === serviceId);
   const flow = definition.flows.find((item) => item.serviceId === serviceId);
+  const [catalog, setCatalog] = useState<CatalogSnapshot[]>([]);
+  const [hourlyRate, setHourlyRate] = useState<string | null>(null);
+
+  useEffect(() => {
+    let ignore = false;
+    void fetch("/api/staff/pricing")
+      .then(async (response) => (response.ok ? response.json() : null))
+      .then((body: { hourlyRate?: string | null; items?: CatalogSnapshot[] } | null) => {
+        if (!ignore && body) {
+          if (body.items) setCatalog(body.items);
+          setHourlyRate(body.hourlyRate ?? null);
+        }
+      });
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
   const names = useMemo(() => {
     const map = new Map<string, string>();
     for (const item of definition.questions) map.set(item.id, copy(item.label, locale));
     return map;
   }, [definition.questions, locale]);
 
+  const optionValues = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of definition.questions) {
+      for (const option of item.options ?? []) map.set(`${item.id}:${option.value}`, copy(option.label, locale));
+    }
+    for (const type of definition.services) {
+      map.set(`${definition.systemBindings.serviceQuestionId}:${type.id}`, copy(type.label, locale));
+    }
+    return map;
+  }, [definition, locale]);
+
+  const serviceRules = useMemo(
+    () => estimateRulesOf(definition).filter((rule) => rule.serviceId === serviceId),
+    [definition, serviceId],
+  );
+
+  const linkedCatalogSummary = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const rule of serviceRules) {
+      counts.set(rule.catalogItemId, (counts.get(rule.catalogItemId) ?? 0) + 1);
+    }
+    return Array.from(counts.entries()).map(([catalogItemId, count]) => {
+      const item = catalog.find((entry) => entry.id === catalogItemId) ?? null;
+      return { catalogItemId, item, count };
+    });
+  }, [catalog, serviceRules]);
+
   return (
     <div className="grid gap-4">
       <div className="grid gap-2 rounded-xl border bg-card p-4">
-        <p className="font-medium">{service ? copy(service.label, locale) : serviceId}</p>
-        <p className="text-sm text-muted-foreground">
-          {stats.steps} {t("stepCount").toLowerCase()} · {stats.questions} {t("questionCount").toLowerCase()} ·{" "}
-          {service?.active ? t("active") : t("inactive")}
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="font-medium">{service ? copy(service.label, locale) : serviceId}</p>
+          <Badge variant={service?.active ? "success" : "muted"}>
+            {service?.active ? t("active") : t("inactive")}
+          </Badge>
+        </div>
+        <p className="text-sm text-muted-foreground tabular-nums">
+          {stats.steps} {t("stepCount").toLowerCase()} · {stats.questions} {t("questionCount").toLowerCase()}
         </p>
         {stats.issues.length > 0 ? (
           <ul className="grid gap-1 text-sm text-destructive">
@@ -2739,9 +3058,59 @@ function ServiceReview({
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">{t("reviewReady")}</p>
+          <div>
+            <Badge variant="success">{t("reviewReady")}</Badge>
+          </div>
         )}
       </div>
+
+      <div className="grid gap-2 rounded-xl border bg-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-medium">{t("pricingRulesSummary")}</h3>
+            <Badge variant="muted" className="tabular-nums">{serviceRules.length}</Badge>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={() => onStage("pricing")}>
+            {t("editPricingRules")}
+          </Button>
+        </div>
+        {serviceRules.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("noPricingRulesForService")}</p>
+        ) : (
+          <ul className="grid gap-1.5 text-sm">
+            {linkedCatalogSummary.map(({ catalogItemId, item, count }) => {
+              const price = item ? catalogPriceSummary(item, hourlyRate) : null;
+              const freq = item
+                ? t(
+                    item.billingFrequency === "once"
+                      ? "frequencyOnce"
+                      : item.billingFrequency === "monthly"
+                        ? "frequencyMonthly"
+                        : "frequencyYearly",
+                  )
+                : null;
+              return (
+                <li key={catalogItemId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span className="min-w-0 font-medium">
+                    {item?.internalName ?? catalogItemId}
+                    {count > 1 ? (
+                      <span className="ms-1.5 text-xs font-normal text-muted-foreground tabular-nums">
+                        ×{count}
+                      </span>
+                    ) : null}
+                  </span>
+                  {price && freq ? (
+                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                      {price.kind === "missing" ? t("needsPricing") : `${price.amount} · ${freq}`}
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
       <ul className="grid gap-2">
         {(flow?.steps ?? []).map((placement) => {
           const step = definition.steps.find((item) => item.id === placement.stepId);
@@ -2759,7 +3128,9 @@ function ServiceReview({
                         onClick={() => question && onEditQuestion(question, { serviceId, stepId: placement.stepId })}
                       >
                         {question ? copy(question.label, locale) : item.questionId}
-                        {item.visibleWhen.op !== "always" ? ` · ${conditionLabel(item.visibleWhen, names)}` : ""}
+                        {item.visibleWhen.op !== "always"
+                          ? ` · ${conditionLabel(item.visibleWhen, names, optionValues)}`
+                          : ""}
                       </button>
                     </li>
                   );
@@ -2771,10 +3142,8 @@ function ServiceReview({
       </ul>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" onClick={() => onStage("pricing")}>
+          <ChevronLeft className="size-4 rtl:rotate-180" data-icon="inline-start" aria-hidden="true" />
           {t("wizardBack")}
-        </Button>
-        <Button type="button" variant="outline" onClick={onPreview}>
-          {t("previewDraft")}
         </Button>
         <Button type="button" onClick={() => onStage("steps")}>
           {t("openService")}

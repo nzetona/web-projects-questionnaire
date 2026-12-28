@@ -60,7 +60,7 @@ export function ProjectControls({
 
   return (
     <div className="grid gap-4">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3">
         <label className="grid gap-1.5 text-sm">
           <span className="text-muted-foreground">{t("stage")}</span>
           <Select value={stage} onValueChange={(value) => setStage(value as InboxStage)}>

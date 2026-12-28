@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ArrowRight, Check, ChevronDown, Plus, Search, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Info, Plus, Search, X } from "lucide-react";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -141,6 +141,43 @@ export function EstimateRules({
   const [filter, setFilter] = useState(serviceFilter ?? "all");
   const allRules = estimateRulesOf(definition);
   const rules = filter === "all" ? allRules : allRules.filter((rule) => rule.serviceId === filter);
+  const groupedRules = useMemo(() => {
+    const groups: {
+      key: string;
+      serviceId: string;
+      questionId: string;
+      rules: EstimateRule[];
+    }[] = [];
+    const byKey = new Map<string, (typeof groups)[number]>();
+    for (const rule of rules) {
+      const key = filter === "all" ? `${rule.serviceId}:${rule.questionId}` : rule.questionId;
+      const existing = byKey.get(key);
+      if (existing) {
+        existing.rules.push(rule);
+      } else {
+        const entry = { key, serviceId: rule.serviceId, questionId: rule.questionId, rules: [rule] };
+        byKey.set(key, entry);
+        groups.push(entry);
+      }
+    }
+    return groups;
+  }, [rules, filter]);
+  const unpricedChoiceCount = useMemo(() => {
+    const isChoice = (type: QuestionDefinition["type"]) =>
+      type === "single_choice" || type === "single_choice_cards" || type === "multi_choice";
+    const serviceIds = filter === "all" ? definition.services.map((s) => s.id) : [filter];
+    let count = 0;
+    for (const sid of serviceIds) {
+      const { allQuestions } = getEligibleQuestionsGrouped(definition, sid, locale);
+      const pricedIds = new Set(allRules.filter((r) => r.serviceId === sid).map((r) => r.questionId));
+      for (const entry of allQuestions) {
+        if (isChoice(entry.question.type) && !pricedIds.has(entry.question.id)) {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }, [allRules, definition, filter, locale]);
   const isDraftDirty =
     draft !== null &&
     initialDraftSnapshot !== null &&
@@ -333,61 +370,87 @@ export function EstimateRules({
           </Button>
         </div>
       </div>
+      {unpricedChoiceCount > 0 ? (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+          <Info className="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{t("unpricedChoiceQuestions", { count: unpricedChoiceCount })}</span>
+        </p>
+      ) : null}
       {rules.length === 0 ? <p className="text-sm text-muted-foreground">{t("noRules")}</p> : null}
-      <ul className="grid gap-2">
-        {rules.map((rule) => {
-          const question = definition.questions.find((item) => item.id === rule.questionId);
-          const item = catalog.find((entry) => entry.id === rule.catalogItemId);
-          const service = definition.services.find((s) => s.id === rule.serviceId);
-
-          let conditionDetail = "";
-          if (rule.operator === "option_eq" || rule.operator === "option_has") {
+      {groupedRules.length > 0 ? (
+        <div className="grid gap-3">
+          {groupedRules.map((group) => {
+            const question = definition.questions.find((item) => item.id === group.questionId);
+            const service = definition.services.find((s) => s.id === group.serviceId);
             const optionsMap = new Map<string, string>();
             if (question?.id === definition.systemBindings.serviceQuestionId) {
               definition.services.forEach((s) => optionsMap.set(s.id, copy(s.label, locale)));
             } else {
               question?.options?.forEach((o) => optionsMap.set(o.value, copy(o.label, locale)));
             }
-            conditionDetail = rule.optionIds.map((id) => optionsMap.get(id) ?? id).join(", ");
-          } else if (rule.value) {
-            conditionDetail = rule.value;
-          }
-
-          return (
-            <li
-              key={rule.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm"
-            >
-              <div className="flex flex-col gap-0.5">
-                <span className="font-medium">
-                  {service && filter === "all" ? `${copy(service.label, locale)}: ` : ""}
-                  {question ? copy(question.label, locale) : rule.questionId}
-                  {rule.enabled ? "" : ` · ${t("inactive")}`}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {t(`operator_${rule.operator}`)}
-                  {conditionDetail ? `: ${conditionDetail}` : ""}
-                  {" "}<ArrowRight className="inline size-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />{" "}
-                  <span className="text-foreground">{item?.internalName ?? rule.catalogItemId}</span>
-                </span>
+            return (
+              <div key={group.key} className="overflow-hidden rounded-xl border bg-card">
+                <div className="flex flex-wrap items-center gap-2 border-b bg-muted/30 px-3 py-2 text-sm">
+                  {service && filter === "all" ? (
+                    <Badge variant="outline" className="font-normal">
+                      {copy(service.label, locale)}
+                    </Badge>
+                  ) : null}
+                  <span className="font-medium">
+                    {question ? copy(question.label, locale) : group.questionId}
+                  </span>
+                </div>
+                <ul className="divide-y">
+                  {group.rules.map((rule) => {
+                    const item = catalog.find((entry) => entry.id === rule.catalogItemId);
+                    let conditionDetail = "";
+                    if (rule.operator === "option_eq" || rule.operator === "option_has") {
+                      conditionDetail = rule.optionIds.map((id) => optionsMap.get(id) ?? id).join(", ");
+                    } else if (rule.value) {
+                      conditionDetail = rule.value;
+                    }
+                    const priceLabel = item ? formatCatalogPrice(item, hourlyRate, t) : null;
+                    return (
+                      <li
+                        key={rule.id}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm"
+                      >
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="text-muted-foreground">
+                            {t(`operator_${rule.operator}`)}
+                            {conditionDetail ? `: ${conditionDetail}` : ""}
+                          </span>
+                          <ArrowRight className="inline size-3.5 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
+                          <span className="font-medium text-foreground">{item?.internalName ?? rule.catalogItemId}</span>
+                          {priceLabel ? (
+                            <span className="text-xs text-muted-foreground tabular-nums">{priceLabel}</span>
+                          ) : null}
+                          {!rule.enabled ? (
+                            <Badge variant="muted">{t("inactive")}</Badge>
+                          ) : null}
+                        </div>
+                        <span className="flex shrink-0 gap-1">
+                          <Button type="button" size="sm" variant="ghost" onClick={() => editRule(rule)}>
+                            {t("edit")}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="destructive-outline"
+                            onClick={() => confirmRemoveRule(rule)}
+                          >
+                            {t("removeLine")}
+                          </Button>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
-              <span className="flex gap-1">
-                <Button type="button" size="sm" variant="ghost" onClick={() => editRule(rule)}>
-                  {t("edit")}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="destructive-outline"
-                  onClick={() => confirmRemoveRule(rule)}
-                >
-                  {t("removeLine")}
-                </Button>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+            );
+          })}
+        </div>
+      ) : null}
       <Dialog
         open={draft !== null}
         onOpenChange={(open) => {

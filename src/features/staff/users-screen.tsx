@@ -61,6 +61,22 @@ export function UsersScreen({ actorId, users: initialUsers, events: initialEvent
   const [assignment, setAssignment] = useState<Assignment>("keep");
   const [reassignTo, setReassignTo] = useState("");
   const [pending, setPending] = useState(false);
+  const [eventFilter, setEventFilter] = useState("all");
+  const [showAllEvents, setShowAllEvents] = useState(false);
+
+  const eventCategory = (name: string): "invitations" | "profile" | "status" | "security" | "other" => {
+    if (name.startsWith("invitation_")) return "invitations";
+    if (name === "name_changed" || name.startsWith("email_change_") || name === "role_changed") return "profile";
+    if (name === "deactivated" || name === "archived" || name === "reactivated" || name === "restored") return "status";
+    if (name.startsWith("password_") || name === "sessions_revoked") return "security";
+    return "other";
+  };
+
+  const filteredEvents = useMemo(() => {
+    if (eventFilter === "all") return events;
+    return events.filter((event) => eventCategory(event.event) === eventFilter);
+  }, [eventFilter, events]);
+  const visibleEvents = showAllEvents ? filteredEvents : filteredEvents.slice(0, 10);
 
   const filtered = useMemo(() => {
     const text = query.trim().toLowerCase();
@@ -391,17 +407,63 @@ export function UsersScreen({ actorId, users: initialUsers, events: initialEvent
       </RecordTable>
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       {notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
-      <section className="grid gap-2">
-        <h2 className="text-base font-semibold">{t("accountAudit")}</h2>
-        {events.length === 0 ? <p className="text-sm text-muted-foreground">{t("auditEmpty")}</p> : (
-          <ul className="grid gap-2 text-sm">
-            {events.map((event) => (
-              <li key={event.id} className="rounded-lg border bg-card px-3 py-2">
-                <span>{activityLine(event)}</span>
-                <span className="text-muted-foreground"> · {stamp(event.createdAt)}</span>
-              </li>
-            ))}
-          </ul>
+      <section className="grid gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">{t("accountAudit")}</h2>
+          {events.length > 0 ? (
+            <OptionSelect
+              label={t("filterEventType")}
+              size="sm"
+              value={eventFilter}
+              onValueChange={(value) => {
+                setEventFilter(value);
+                setShowAllEvents(false);
+              }}
+              options={[
+                { value: "all", label: t("eventFilterAll") },
+                { value: "invitations", label: t("eventFilterInvitations") },
+                { value: "profile", label: t("eventFilterProfile") },
+                { value: "status", label: t("eventFilterStatus") },
+                { value: "security", label: t("eventFilterSecurity") },
+              ]}
+            />
+          ) : null}
+        </div>
+        {filteredEvents.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{events.length === 0 ? t("auditEmpty") : t("auditFilterEmpty")}</p>
+        ) : (
+          <div className="grid gap-2">
+            <ul className="grid gap-2 text-sm">
+              {visibleEvents.map((event) => (
+                <li
+                  key={event.id}
+                  className="flex flex-col gap-1 rounded-lg border bg-card px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+                >
+                  <span className="min-w-0">{activityLine(event)}</span>
+                  <time
+                    dateTime={event.createdAt}
+                    className="shrink-0 text-xs text-muted-foreground tabular-nums"
+                  >
+                    {stamp(event.createdAt)}
+                  </time>
+                </li>
+              ))}
+            </ul>
+            {filteredEvents.length > 10 ? (
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowAllEvents((current) => !current)}
+                >
+                  {showAllEvents
+                    ? t("showLess")
+                    : t("showMoreEvents", { count: filteredEvents.length - 10 })}
+                </Button>
+              </div>
+            ) : null}
+          </div>
         )}
       </section>
       <Dialog open={dialog !== null} onOpenChange={(open) => { if (!open) close(); }}>

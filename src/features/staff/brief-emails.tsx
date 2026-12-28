@@ -89,13 +89,13 @@ export function BriefEmailJobs({
 
   return (
     <section className="grid gap-3 rounded-xl border bg-card p-4 shadow-sm">
-      <h2 className="text-sm font-medium">{t("briefEmails")}</h2>
+      <h2 className="text-sm font-semibold">{t("briefEmails")}</h2>
       <ul className="grid gap-2">
         {jobs.map((job) => {
           const canRetry = viewerIsAdmin && (job.status === "failed" || job.status === "bounced");
           return (
             <li key={job.id} className="grid gap-2 rounded-lg border px-3 py-2 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="grid gap-1">
                 <span className="flex flex-wrap items-center gap-2">
                   <span>{job.jobType === "brief_receipt" ? t("briefReceiptEmail") : t("briefNotificationEmail")}</span>
                   <Badge variant={job.status === "failed" || job.status === "bounced" ? "destructive" : "secondary"}>

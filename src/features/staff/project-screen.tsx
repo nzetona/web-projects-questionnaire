@@ -39,12 +39,12 @@ const tabMessage = {
   activity: "tabActivity",
 } as const;
 
-function formatDate(value: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "Asia/Dubai",
-  }).format(new Date(value));
+function formatDay(value: string) {
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "Asia/Dubai" }).format(new Date(value));
+}
+
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat(undefined, { timeStyle: "short", timeZone: "Asia/Dubai" }).format(new Date(value));
 }
 
 export function ProjectDenied() {
@@ -181,15 +181,35 @@ export function ProjectScreen({
           <a href={`/api/staff/submissions/${project.id}/pdf`}>{t("downloadBrief")}</a>
         </Button>
       </div>
-      <dl className="grid gap-3 rounded-xl border bg-card p-4 text-sm shadow-sm sm:grid-cols-2 lg:grid-cols-3">
-        <Meta label={t("selectedService")} value={serviceName || t("unnamed")} />
-        <Meta label={t("owner")} value={project.ownerName || t("unassigned")} />
-        <Meta label={t("received")} value={formatDate(project.createdAt)} />
-        <Meta label={t("language")} value={project.locale === "ar" ? t("languageArabic") : t("languageEnglish")} />
-        <div className="self-end text-sm">{t("questionnaireVersion", { version: String(versionNumber) })}</div>
-      </dl>
-      {viewerIsAdmin ? <ProjectControls row={project} owners={owners} stageLabel={stageLabel} /> : null}
-      <BriefEmailJobs projectId={project.id} jobs={briefJobs} viewerIsAdmin={viewerIsAdmin} />
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
+      <aside className="grid min-w-0 gap-4 lg:sticky lg:top-20 lg:order-2 lg:max-h-[calc(100dvh-6rem)] lg:w-80 lg:shrink-0 lg:overflow-y-auto xl:w-[340px]">
+        <section className="grid gap-4 rounded-xl border bg-card p-4 shadow-sm">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+            <Meta label={t("selectedService")} value={serviceName || t("unnamed")} />
+            <Meta label={t("language")} value={project.locale === "ar" ? t("languageArabic") : t("languageEnglish")} />
+            <Meta
+              label={t("received")}
+              value={
+                <span className="grid">
+                  <span>{formatDay(project.createdAt)}</span>
+                  <span className="whitespace-nowrap text-xs font-normal tabular-nums text-muted-foreground">
+                    {formatTime(project.createdAt)}
+                  </span>
+                </span>
+              }
+            />
+            <Meta label={t("versionLabel")} value={String(versionNumber)} />
+            {viewerIsAdmin ? null : <Meta label={t("owner")} value={project.ownerName || t("unassigned")} />}
+          </dl>
+          {viewerIsAdmin ? (
+            <div className="border-t pt-4">
+              <ProjectControls row={project} owners={owners} stageLabel={stageLabel} />
+            </div>
+          ) : null}
+        </section>
+        <BriefEmailJobs projectId={project.id} jobs={briefJobs} viewerIsAdmin={viewerIsAdmin} />
+      </aside>
+      <div className="grid w-full min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-4 lg:order-1">
       <div
         className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg border bg-muted/60 p-1"
         role="tablist"
@@ -226,7 +246,7 @@ export function ProjectScreen({
         role="tabpanel"
         id={`${tabsId}-panel-${tab}`}
         aria-labelledby={`${tabsId}-tab-${tab}`}
-        className="grid gap-4"
+        className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4"
       >
         {tab === "brief" ? <BriefAnswers groups={brief} /> : null}
         {tab === "estimate" ? (
@@ -264,6 +284,8 @@ export function ProjectScreen({
           <ActivityPanel projectId={project.id} items={activity} viewerIsAdmin={viewerIsAdmin} stageLabel={stageLabel} />
         ) : null}
       </div>
+      </div>
+      </div>
       <div>
         <Button variant="ghost" size="sm" asChild>
           <Link href="/staff">{t("backToInbox")}</Link>
@@ -273,11 +295,11 @@ export function ProjectScreen({
   );
 }
 
-function Meta({ label, value }: { label: string; value: string }) {
+function Meta({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="grid gap-1">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd>{value}</dd>
+    <div className="grid min-w-0 content-start gap-0.5">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="font-medium [overflow-wrap:anywhere]">{value}</dd>
     </div>
   );
 }
@@ -286,13 +308,22 @@ function BriefAnswers({ groups }: { groups: BriefStepGroup[] }) {
   return (
     <div className="grid max-w-4xl gap-4">
       {groups.map((group) => (
-        <section key={group.id} className="grid gap-3 rounded-xl border bg-card p-4">
-          <h2 className="text-sm font-medium">{group.title}</h2>
-          <dl className="grid gap-3">
+        <section key={group.id} className="grid gap-3 rounded-xl border bg-card p-4 shadow-sm">
+          <h2 className="border-b pb-2 text-sm font-semibold">{group.title}</h2>
+          <dl className="grid gap-x-6 gap-y-4 md:grid-cols-2">
             {group.answers.map((answer) => (
-              <div key={answer.questionId} className="grid gap-1 text-sm">
-                <dt className="text-muted-foreground">{answer.label}</dt>
-                <dd className={answer.unanswered ? "text-muted-foreground" : undefined}>{answer.value}</dd>
+              <div key={answer.questionId} className="grid min-w-0 content-start gap-1 text-sm">
+                <dt className="text-xs text-muted-foreground">{answer.label}</dt>
+                <dd
+                  className={cn(
+                    "[overflow-wrap:anywhere]",
+                    answer.unanswered
+                      ? "text-xs italic text-muted-foreground/70"
+                      : "font-medium text-foreground",
+                  )}
+                >
+                  {answer.value}
+                </dd>
               </div>
             ))}
           </dl>

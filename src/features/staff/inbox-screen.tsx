@@ -47,14 +47,14 @@ const stageMessage = {
   Onboarded: "stageOnboarded",
 } as const;
 
-function CountCard({ title, items }: { title: string; items: { label: string; count: number }[] }) {
+function CountGroup({ title, items }: { title: string; items: { label: string; count: number }[] }) {
   return (
-    <section className="rounded-xl border bg-card p-4 shadow-sm">
-      <h2 className="text-sm font-medium text-muted-foreground">{title}</h2>
-      <ul className="mt-3 grid gap-2">
+    <section className="min-w-0">
+      <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</h2>
+      <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
         {items.map((item) => (
-          <li key={item.label} className="flex items-center justify-between gap-3 text-sm">
-            <span>{item.label}</span>
+          <li key={item.label} className="flex items-baseline gap-1.5 text-sm">
+            <span className="text-muted-foreground">{item.label}</span>
             <span className="font-semibold tabular-nums">{item.count}</span>
           </li>
         ))}
@@ -166,9 +166,15 @@ export function InboxScreen({
     });
   }
 
-  function formatDate(value: string) {
+  function formatDay(value: string) {
     return new Intl.DateTimeFormat(undefined, {
       dateStyle: "medium",
+      timeZone: "Asia/Dubai",
+    }).format(new Date(value));
+  }
+
+  function formatTime(value: string) {
+    return new Intl.DateTimeFormat(undefined, {
       timeStyle: "short",
       timeZone: "Asia/Dubai",
     }).format(new Date(value));
@@ -204,22 +210,22 @@ export function InboxScreen({
       </div>
 
       {counts ? (
-        <div className="grid gap-4 md:grid-cols-3">
-          <CountCard
+        <div className="grid gap-x-6 gap-y-3 rounded-xl border bg-card px-4 py-3 shadow-sm md:grid-cols-3">
+          <CountGroup
             title={concept}
             items={typeKeys.map((type) => ({
               label: typeLabel(type),
               count: counts.serviceId[type] ?? 0,
             }))}
           />
-          <CountCard
+          <CountGroup
             title={t("byLanguage")}
             items={[
               { label: t("languageEnglish"), count: counts.locale.en },
               { label: t("languageArabic"), count: counts.locale.ar },
             ]}
           />
-          <CountCard
+          <CountGroup
             title={t("byStage")}
             items={INBOX_STAGES.map((stage) => ({
               label: stageLabel(stage),
@@ -230,7 +236,7 @@ export function InboxScreen({
       ) : null}
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative w-full sm:w-72 md:w-80">
+        <div className="relative w-full sm:max-w-md sm:flex-1">
           <label htmlFor="inbox-search" className="sr-only">
             {t("searchInbox")}
           </label>
@@ -310,20 +316,20 @@ export function InboxScreen({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>{t("reference")}</TableHead>
               <TableHead>{t("project")}</TableHead>
               <TableHead>{t("contact")}</TableHead>
-              <TableHead>{concept}</TableHead>
-              <TableHead>{t("language")}</TableHead>
+              <TableHead className="hidden lg:table-cell">{concept}</TableHead>
               <TableHead>{t("stage")}</TableHead>
               <TableHead>{t("received")}</TableHead>
-              <TableHead />
+              <TableHead className="w-px pe-4">
+                <span className="sr-only">{t("actions")}</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={8} className="py-12 text-center text-muted-foreground">
+                <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">
                   {filters.q ? (
                     <div className="flex flex-col items-center justify-center gap-2 py-4">
                       <p className="text-sm font-medium text-foreground">
@@ -350,21 +356,61 @@ export function InboxScreen({
             ) : (
               rows.map((row) => (
                 <TableRow key={row.id}>
-                  <TableCell className="font-medium tabular-nums">{row.publicReference}</TableCell>
-                  <TableCell>{row.projectName || row.contactName || t("unnamed")}</TableCell>
                   <TableCell>
-                    <div className="grid">
-                      <span>{row.contactName || t("unnamed")}</span>
+                    <div className="grid max-w-[200px] gap-0.5 sm:max-w-[260px] xl:max-w-[340px]">
+                      <span
+                        className="truncate font-medium"
+                        title={row.projectName || row.contactName || t("unnamed")}
+                      >
+                        {row.projectName || row.contactName || t("unnamed")}
+                      </span>
+                      <span className="flex items-center gap-2">
+                        <span className="font-mono text-xs tabular-nums text-muted-foreground" dir="ltr">
+                          {row.publicReference}
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className="px-1.5 py-0 text-[10px]"
+                          title={row.locale === "ar" ? t("languageArabic") : t("languageEnglish")}
+                        >
+                          <span aria-hidden="true">{row.locale === "ar" ? "AR" : "EN"}</span>
+                          <span className="sr-only">
+                            {t("language")}: {row.locale === "ar" ? t("languageArabic") : t("languageEnglish")}
+                          </span>
+                        </Badge>
+                      </span>
+                      <span
+                        className="truncate text-xs text-muted-foreground lg:hidden"
+                        title={typeLabel(row.serviceId)}
+                      >
+                        {typeLabel(row.serviceId)}
+                      </span>
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <div className="grid max-w-[180px] xl:max-w-[240px]">
+                      <span className="truncate" title={row.contactName || t("unnamed")}>{row.contactName || t("unnamed")}</span>
                       <span className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]" dir="ltr">{row.contactEmail}</span>
                     </div>
                   </TableCell>
-                  <TableCell>{typeLabel(row.serviceId)}</TableCell>
-                  <TableCell>{row.locale === "ar" ? t("languageArabic") : t("languageEnglish")}</TableCell>
+                  <TableCell className="hidden lg:table-cell">
+                    <span
+                      className="block max-w-[180px] truncate xl:max-w-[240px]"
+                      title={typeLabel(row.serviceId)}
+                    >
+                      {typeLabel(row.serviceId)}
+                    </span>
+                  </TableCell>
                   <TableCell>
                     <Badge variant={stageBadgeVariant(row.stage)}>{stageLabel(row.stage)}</Badge>
                   </TableCell>
-                  <TableCell className="tabular-nums">{formatDate(row.createdAt)}</TableCell>
-                  <TableCell className="text-end">
+                  <TableCell className="whitespace-nowrap">
+                    <div className="grid">
+                      <span className="tabular-nums">{formatDay(row.createdAt)}</span>
+                      <span className="text-xs tabular-nums text-muted-foreground">{formatTime(row.createdAt)}</span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="w-px whitespace-nowrap pe-4 text-end">
                     <Button variant="outline" size="sm" asChild>
                       <Link href={`/staff/projects/${row.id}`}>{t("view")}</Link>
                     </Button>
