@@ -9,9 +9,12 @@ import {
   ArrowUpDown,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Copy,
   Eye,
+  GitBranch,
   GripVertical,
   Link2,
   MoreHorizontal,
@@ -1003,9 +1006,11 @@ function ServiceEditor({
           >
             {t("saveDraftAndExit")}
           </Button>
-          <Button type="button" variant="outline" onClick={handlePreview}>
-            {t("previewDraft")}
-          </Button>
+          {!creating || (label.en.trim() && trimmedSlug && stats.steps > 0) ? (
+            <Button type="button" variant="outline" onClick={handlePreview}>
+              {t("previewDraft")}
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -1023,36 +1028,67 @@ function ServiceEditor({
         </div>
       ) : null}
 
-      <div className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg border bg-muted/60 p-1">
-        {stages.map((item) => {
-          const active = stage === item.id;
-          return (
-            <Button
-              key={item.id}
-              size="sm"
-              variant="ghost"
-              disabled={creating && item.id !== "details" && !serviceId}
-              className={cn(
-                "border transition-colors",
-                active
-                  ? "border-border/70 bg-card text-foreground shadow-xs hover:bg-card hover:text-foreground dark:border-white/10 dark:bg-secondary dark:hover:bg-secondary"
-                  : "border-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground dark:hover:bg-card/50",
-              )}
-              onClick={() => handleStageChange(item.id)}
-            >
-              {item.label}
-            </Button>
-          );
-        })}
-      </div>
+      {creating ? (
+        <ol className="flex flex-wrap items-center gap-x-2 gap-y-1" aria-label={t("wizardProgress")}>
+          {stages.map((item, index) => {
+            const active = stage === item.id;
+            const done = stages.findIndex((entry) => entry.id === stage) > index;
+            return (
+              <li
+                key={item.id}
+                aria-current={active ? "step" : undefined}
+                className={cn(
+                  "flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm",
+                  active ? "border-primary/50 bg-card font-semibold text-foreground" : "border-transparent text-muted-foreground",
+                )}
+              >
+                <span
+                  className={cn(
+                    "flex size-5 items-center justify-center rounded-full border text-xs",
+                    active ? "border-primary bg-primary text-primary-foreground" : done ? "border-primary text-primary" : "",
+                  )}
+                  aria-hidden="true"
+                >
+                  {done ? <Check className="size-3" /> : index + 1}
+                </span>
+                <span>{item.label}</span>
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+  <div className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg border bg-muted/60 p-1">
+          {stages.map((item) => {
+            const active = stage === item.id;
+            return (
+              <Button
+                key={item.id}
+                size="sm"
+                variant="ghost"
+                disabled={creating && item.id !== "details" && !serviceId}
+                className={cn(
+                  "border transition-colors",
+                  active
+                    ? "border-border/70 bg-card text-foreground shadow-xs hover:bg-card hover:text-foreground dark:border-white/10 dark:bg-secondary dark:hover:bg-secondary"
+                    : "border-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground dark:hover:bg-card/50",
+                )}
+                onClick={() => handleStageChange(item.id)}
+              >
+                {item.label}
+              </Button>
+            );
+          })}
+        </div>
+      )}
 
       {stage === "details" ? (
-        <div className="grid max-w-2xl gap-3 rounded-xl border bg-card p-4">
+        <div className="grid max-w-3xl gap-3 rounded-xl border bg-card p-4">
           {detailsError && detailsError.field !== "slug" ? (
             <p id={detailsErrorId} className="text-sm text-destructive" role="alert">
               {detailsError.message}
             </p>
           ) : null}
+          <div className="grid gap-3 md:grid-cols-2">
           <Label className={fieldLabelClass}>
             <span>
               {t("englishName")}
@@ -1088,24 +1124,34 @@ function ServiceEditor({
               }}
             />
           </Label>
+          </div>
           <div className="grid gap-1.5">
             <Label className={fieldLabelClass}>
               <span>
                 {t("serviceSlug")}
                 <span className="text-destructive"> *</span>
               </span>
-              <Input
-                dir="ltr"
-                value={slug}
-                placeholder="ecommerce"
-                aria-invalid={Boolean(slugValidationError || detailsError?.field === "slug") || undefined}
-                aria-describedby={slugValidationError || detailsError?.field === "slug" ? slugErrorId : undefined}
-                onChange={(event) => {
-                  setSlugTouched(true);
-                  setSlug(event.target.value);
-                  setDetailsError((prev) => (prev?.field === "slug" ? null : prev));
-                }}
-              />
+              <div className="flex" dir="ltr">
+                <span
+                  className="inline-flex items-center rounded-s-lg border border-e-0 bg-muted px-3 text-sm text-muted-foreground"
+                  aria-hidden="true"
+                >
+                  /s/
+                </span>
+                <Input
+                  dir="ltr"
+                  className="rounded-s-none"
+                  value={slug}
+                  placeholder="ecommerce"
+                  aria-invalid={Boolean(slugValidationError || detailsError?.field === "slug") || undefined}
+                  aria-describedby={slugValidationError || detailsError?.field === "slug" ? slugErrorId : undefined}
+                  onChange={(event) => {
+                    setSlugTouched(true);
+                    setSlug(event.target.value);
+                    setDetailsError((prev) => (prev?.field === "slug" ? null : prev));
+                  }}
+                />
+              </div>
             </Label>
             <p className="text-xs text-muted-foreground">
               {t("serviceSlugHelp", { slug: trimmedSlug || "service" })}
@@ -1155,6 +1201,7 @@ function ServiceEditor({
               ) : null}
             </div>
           ) : null}
+          <div className="grid gap-3 md:grid-cols-2">
           <Label className={fieldLabelClass}>
             <span>
               {t("englishDescription")}
@@ -1186,6 +1233,7 @@ function ServiceEditor({
               }}
             />
           </Label>
+          </div>
           {creating ? (
             <p className="rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
               {t("startsInactive", { label: concept })}
@@ -1202,11 +1250,19 @@ function ServiceEditor({
           )}
           <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={() => saveDetailsAndStay(creating ? "steps" : undefined)}>
-              {creating ? t("wizardNextSteps") : t("saveQuestion")}
+              {creating ? (
+                <>
+                  {t("wizardNext", { label: t("wizardNextSteps") })}
+                  <ChevronRight className="size-4 rtl:rotate-180" data-icon="inline-end" aria-hidden="true" />
+                </>
+              ) : (
+                t("saveQuestion")
+              )}
             </Button>
             {!creating ? (
               <Button type="button" variant="outline" onClick={() => handleStageChange("steps")}>
                 {t("wizardNextSteps")}
+                <ChevronRight className="size-4 rtl:rotate-180" data-icon="inline-end" aria-hidden="true" />
               </Button>
             ) : null}
           </div>
@@ -1223,6 +1279,14 @@ function ServiceEditor({
           onCopy={(stepId) => setCopyOpen({ stepId })}
         />
       ) : null}
+      {creating && stage === "steps" && serviceId ? (
+        <WizardNav
+          backLabel={t("wizardBack")}
+          nextLabel={t("wizardNext", { label: t("wizardPricing") })}
+          onBack={() => handleStageChange("details")}
+          onNext={() => handleStageChange("pricing")}
+        />
+      ) : null}
 
       {stage === "pricing" && serviceId ? (
         <div className="grid gap-3">
@@ -1230,10 +1294,12 @@ function ServiceEditor({
           <EstimateRules definition={definition} locale={locale} onChange={onChange} serviceFilter={serviceId} />
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => handleStageChange("steps")}>
+              <ChevronLeft className="size-4 rtl:rotate-180" data-icon="inline-start" aria-hidden="true" />
               {t("wizardBack")}
             </Button>
             <Button type="button" onClick={() => handleStageChange("review")}>
-              {t("wizardNextReview")}
+              {t("wizardNext", { label: t("wizardNextReview") })}
+              <ChevronRight className="size-4 rtl:rotate-180" data-icon="inline-end" aria-hidden="true" />
             </Button>
           </div>
         </div>
@@ -1249,6 +1315,9 @@ function ServiceEditor({
           onPreview={handlePreview}
           onEditQuestion={onEditQuestion}
         />
+      ) : null}
+      {creating && stage === "review" && serviceId ? (
+        <WizardNav backLabel={t("wizardBack")} onBack={() => handleStageChange("pricing")} />
       ) : null}
 
       <Dialog open={copyOpen !== null} onOpenChange={(open) => { if (!open) setCopyOpen(null); }}>
@@ -1269,6 +1338,33 @@ function ServiceEditor({
         ) : null}
       </Dialog>
       {confirm}
+    </div>
+  );
+}
+
+function WizardNav({
+  backLabel,
+  nextLabel,
+  onBack,
+  onNext,
+}: {
+  backLabel: string;
+  nextLabel?: string;
+  onBack: () => void;
+  onNext?: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" variant="outline" onClick={onBack}>
+        <ChevronLeft className="size-4 rtl:rotate-180" data-icon="inline-start" aria-hidden="true" />
+        {backLabel}
+      </Button>
+      {nextLabel && onNext ? (
+        <Button type="button" onClick={onNext}>
+          {nextLabel}
+          <ChevronRight className="size-4 rtl:rotate-180" data-icon="inline-end" aria-hidden="true" />
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -1747,6 +1843,11 @@ function ServiceOutline({
                         const rules = places.reduce((total, place) => total + conditionRuleCount(place.visibleWhen), 0);
                         const placeIssue = conditionIssues.find((i) => i.questionId === question.id && i.stepId === placement.stepId);
                         const isProjectName = question.id === companyQuestionId;
+                        const listPlacement = placement.questions.find((p) => p.questionId === question.id);
+                        const listDepTitles = questionDependencies(question, listPlacement).map((id) => {
+                          const depQ = definition.questions.find((q) => q.id === id);
+                          return depQ ? copy(depQ.label, locale) : id;
+                        });
                         return (
                           <div key={question.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2">
                             <div className="grid gap-1">
@@ -1767,7 +1868,18 @@ function ServiceOutline({
                                 {question.active === false ? (
                                   <Badge variant="muted">{t("statusInactive")}</Badge>
                                 ) : null}
+                                {listDepTitles.length > 0 || rules > 0 ? (
+                                  <Badge variant="outline" className="gap-1 text-xs">
+                                    <GitBranch className="size-3" aria-hidden="true" />
+                                    {t("conditionalBadge")}
+                                  </Badge>
+                                ) : null}
                               </div>
+                              {listDepTitles.length > 0 ? (
+                                <p className="text-xs text-muted-foreground">
+                                  {t("dependsOn", { questions: listDepTitles.join(", ") })}
+                                </p>
+                              ) : null}
                               <p className="text-sm text-muted-foreground">
                                 {answerTypeLabel(question.type, t)}
                                 {question.required ? ` · ${t("requiredField")}` : ""}
@@ -1861,6 +1973,7 @@ function ServiceOutline({
                         <Button
                           type="button"
                           size="sm"
+                          variant="secondary"
                           onClick={() => onEditQuestion(null, { serviceId, stepId: placement.stepId })}
                         >
                           <Plus className="size-3.5" data-icon="inline-start" />
