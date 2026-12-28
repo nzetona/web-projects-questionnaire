@@ -430,4 +430,28 @@ describe("PDF render slot", () => {
     secondHold.resolve("second");
     await Promise.allSettled([first, second]);
   });
+
+  it("awaits browser exit and releases the slot before returning", async () => {
+    const slot = createRenderSlot(1, 1);
+    let stopped = false;
+    const result = await runBounded({
+      slot,
+      timeoutMs: 100,
+      cleanupMs: 80,
+      start: async () => ({
+        async close() {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        },
+        async waitStopped() {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          stopped = true;
+        },
+      }),
+      run: async () => "%PDF-clean",
+    });
+
+    expect(result).toBe("%PDF-clean");
+    expect(stopped).toBe(true);
+    expect(slot.snapshot()).toEqual({ active: 0, waiting: 0 });
+  });
 });

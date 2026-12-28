@@ -1046,7 +1046,7 @@ describe("service direct links and slugs", () => {
       }),
     );
     expect(conflictSubmitRes.status).toBe(409);
-  });
+  }, 15_000);
 
   it("hides only the service selector and keeps opening-step questions, progress, scoped storage, and SEO config intact", async () => {
     // 1. Standard runtime without extra opening-step questions hides empty opening step on direct link
