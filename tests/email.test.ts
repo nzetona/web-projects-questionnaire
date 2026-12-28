@@ -229,6 +229,8 @@ describe("proposal outbox", () => {
     expect(blocked?.status).toBe("failed");
     const retried = await queueProposalEmail(admin, submissionId, revisionId, "mailpit", true);
     expect(retried).toMatchObject({ kind: "ok", job: { id: queued.job.id, status: "queued" } });
+    const [requeued] = await db.select().from(emailJob).where(eq(emailJob.id, queued.job.id)).limit(1);
+    expect(requeued?.attempts).toBe(0);
     const { projectActivity } = await import("../src/server/db/schema");
     const activity = await db.select().from(projectActivity).where(eq(projectActivity.submissionId, submissionId));
     expect(activity.some((row) => row.kind === "email_resend_confirmed")).toBe(true);
@@ -737,5 +739,167 @@ describe("resend transport, live outbox, webhooks, cron, and account templates",
 
     const [subAfter] = await db.select({ stage: submission.stage }).from(submission).where(eq(submission.id, submissionId)).limit(1);
     expect(subAfter?.stage).toBe("New Discovery");
+  });
+
+  it("exposes failed brief email jobs, resets attempts on admin retry, and delivers them", async () => {
+    loadLocalEnv();
+    const { db } = await import("../src/server/db");
+    const { emailJob, projectActivity, questionnairePublication, submission, user } = await import(
+      "../src/server/db/schema"
+    );
+    const { loadBriefEmailJobs, retryBriefEmailJob, runEmailWorker } = await import("../src/server/email/outbox");
+
+    const [current] = await db
+      .select({ versionId: questionnairePublication.versionId })
+      .from(questionnairePublication)
+      .where(eq(questionnairePublication.id, "current"))
+      .limit(1);
+    if (!current) throw new Error("expected a published questionnaire");
+
+    const now = new Date();
+    const ownerId = randomUUID();
+    const adminId = randomUUID();
+    userIds.push(ownerId, adminId);
+    await db.insert(user).values([
+      {
+        id: ownerId,
+        name: "Brief Owner",
+        email: `brief-owner-${ownerId}@example.com`,
+        emailVerified: true,
+        role: "staff",
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: adminId,
+        name: "Brief Admin",
+        email: `brief-admin-${adminId}@example.com`,
+        emailVerified: true,
+        role: "admin",
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+
+    const submissionId = randomUUID();
+    submissionIds.push(submissionId);
+    const reference = randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase();
+    const failedJobId = randomUUID();
+    const uncertainJobId = randomUUID();
+    const acceptedJobId = randomUUID();
+
+    await db.insert(submission).values({
+      id: submissionId,
+      publicReference: reference,
+      versionId: current.versionId,
+      locale: "en",
+      serviceId: "business",
+      answers: { contact_email: "client@example.com", contact_name: "Ada", b_name: "Acme" },
+      ownerId,
+      stage: "New Discovery",
+      createdAt: now,
+    });
+
+    await db.insert(emailJob).values([
+      {
+        id: failedJobId,
+        submissionId,
+        revisionId: null,
+        recipient: "client@example.com",
+        jobType: "brief_receipt",
+        locale: "en",
+        status: "failed",
+        attempts: 5,
+        error: "Delivery attempts are exhausted.",
+        deliveryUncertain: false,
+        dispatchToken: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: uncertainJobId,
+        submissionId,
+        revisionId: null,
+        recipient: "team@example.com",
+        jobType: "brief_notification",
+        locale: "en",
+        status: "failed",
+        attempts: 5,
+        error: "Uncertain delivery: timeout",
+        deliveryUncertain: true,
+        dispatchToken: randomUUID(),
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: acceptedJobId,
+        submissionId,
+        revisionId: null,
+        recipient: "done@example.com",
+        jobType: "brief_receipt",
+        locale: "en",
+        status: "accepted",
+        attempts: 1,
+        error: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+
+    const admin = { id: adminId, role: "admin" as const };
+    const owner = { id: ownerId, role: "staff" as const };
+
+    const loaded = await loadBriefEmailJobs(owner, submissionId);
+    expect(loaded.kind).toBe("ok");
+    if (loaded.kind !== "ok") return;
+    expect(loaded.jobs.map((job) => job.id).sort()).toEqual([failedJobId, uncertainJobId].sort());
+    expect(loaded.jobs.find((job) => job.id === uncertainJobId)).toMatchObject({
+      uncertain: true,
+      dispatchActive: true,
+    });
+
+    expect(await retryBriefEmailJob(owner, submissionId, failedJobId, "mailpit")).toMatchObject({ kind: "forbidden" });
+    expect(await retryBriefEmailJob(admin, submissionId, failedJobId, "disabled")).toMatchObject({ kind: "disabled" });
+    expect(await retryBriefEmailJob(admin, submissionId, uncertainJobId, "mailpit")).toMatchObject({
+      kind: "dispatch_active",
+    });
+    expect(await retryBriefEmailJob(admin, submissionId, uncertainJobId, "mailpit", false, true)).toMatchObject({
+      kind: "confirmation_required",
+    });
+
+    const retried = await retryBriefEmailJob(admin, submissionId, failedJobId, "mailpit");
+    expect(retried).toMatchObject({ kind: "ok", job: { id: failedJobId, status: "queued", uncertain: false, dispatchActive: false } });
+    const [requeued] = await db.select().from(emailJob).where(eq(emailJob.id, failedJobId)).limit(1);
+    expect(requeued?.attempts).toBe(0);
+    expect(requeued?.error).toBeNull();
+
+    const retriedUncertain = await retryBriefEmailJob(admin, submissionId, uncertainJobId, "mailpit", true, true);
+    expect(retriedUncertain).toMatchObject({
+      kind: "ok",
+      job: { id: uncertainJobId, status: "queued", uncertain: false, dispatchActive: false },
+    });
+    const [requeuedUncertain] = await db.select().from(emailJob).where(eq(emailJob.id, uncertainJobId)).limit(1);
+    expect(requeuedUncertain?.attempts).toBe(0);
+
+    const activity = await db.select().from(projectActivity).where(eq(projectActivity.submissionId, submissionId));
+    expect(activity.some((row) => row.kind === "email_queued")).toBe(true);
+    expect(activity.some((row) => row.kind === "email_resend_confirmed")).toBe(true);
+
+    const sent: OutboundMessage[] = [];
+    const delivered = await runEmailWorker({
+      mode: "mailpit",
+      transport: {
+        async send(message) {
+          sent.push(message);
+        },
+      },
+      storage: memoryStorage(new Map()),
+      renderBriefPdf: async () => Uint8Array.from([37, 80, 68, 70]),
+    });
+    expect(delivered).toEqual({ claimed: 2, accepted: 2, failed: 0 });
+    expect(sent).toHaveLength(2);
+
+    const after = await loadBriefEmailJobs(admin, submissionId);
+    expect(after).toEqual({ kind: "ok", jobs: [] });
   });
 });
