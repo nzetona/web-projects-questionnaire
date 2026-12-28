@@ -1662,7 +1662,7 @@ function ServiceOutline({
                                 <div className="flex items-center gap-2">
                                   <span
                                     className="p-1 text-muted-foreground hover:text-foreground touch-none"
-                                    aria-label={t("dragHandle")}
+                                    aria-hidden="true"
                                     title={t("dragHandle")}
                                   >
                                     <GripVertical className="size-4" />

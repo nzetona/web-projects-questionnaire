@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -276,6 +276,15 @@ export function QuestionDialog({
   const { ask, confirm } = useConfirmDialog();
   const [issues, setIssues] = useState<Issue[]>([]);
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
   const selector = question.id === definition.systemBindings.serviceQuestionId;
   const locked = question.id === definition.systemBindings.serviceQuestionId || question.id === definition.systemBindings.contactNameQuestionId || question.id === definition.systemBindings.contactEmailQuestionId;
   const tabs: DialogTab[] = ["content", "answer", "placement", "conditions"];
@@ -381,7 +390,23 @@ export function QuestionDialog({
               <span className="text-sm font-medium">{t("technicalId")}</span>
               <div className="flex items-center gap-2">
                 <Input dir="ltr" className="text-start" value={question.id} readOnly />
-                <Button type="button" size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(question.id).then(() => setCopied(true)); }}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(question.id).then(() => {
+                      setCopied(true);
+                      if (copyTimerRef.current !== null) {
+                        window.clearTimeout(copyTimerRef.current);
+                      }
+                      copyTimerRef.current = window.setTimeout(() => {
+                        setCopied(false);
+                        copyTimerRef.current = null;
+                      }, 2000);
+                    });
+                  }}
+                >
                   <Copy />
                   {copied ? t("copied") : t("copyId")}
                 </Button>

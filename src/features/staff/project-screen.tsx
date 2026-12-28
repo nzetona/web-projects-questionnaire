@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
@@ -105,7 +105,16 @@ export function ProjectScreen({
   const tabRefs = useRef<Partial<Record<ProjectTab, HTMLButtonElement | null>>>({});
   const [tab, setTab] = useState<ProjectTab>("brief");
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
   const requirements = brief.flatMap((step) => step.answers);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   function handleTabKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     const currentIndex = tabs.indexOf(tab);
@@ -140,6 +149,13 @@ export function ProjectScreen({
     try {
       await navigator.clipboard.writeText(project.publicReference);
       setCopied(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copyTimerRef.current = null;
+      }, 2000);
     } catch {
       setCopied(false);
     }

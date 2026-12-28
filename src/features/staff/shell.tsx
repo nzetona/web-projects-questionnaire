@@ -151,18 +151,13 @@ function StaffFrame({
     };
   }, []);
 
-  useEffect(() => {
-    const current = searchParams.get("q") ?? "";
-    const handle = window.setTimeout(() => {
-      if (query === current) return;
-      const next = new URLSearchParams(searchParams.toString());
-      if (query.trim()) next.set("q", query.trim());
-      else next.delete("q");
-      const text = next.toString();
-      router.replace(text ? `/staff?${text}` : "/staff");
-    }, 300);
-    return () => window.clearTimeout(handle);
-  }, [query, router, searchParams]);
+  function submitSearch() {
+    const next = new URLSearchParams(searchParams.toString());
+    if (query.trim()) next.set("q", query.trim());
+    else next.delete("q");
+    const text = next.toString();
+    router.push(text ? `/staff?${text}` : "/staff");
+  }
 
   async function signOut() {
     setPending(true);
@@ -196,6 +191,12 @@ function StaffFrame({
             placeholder={t("search")}
             aria-label={t("search")}
             onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                submitSearch();
+              }
+            }}
           />
         </SidebarHeader>
         <SidebarContent>
@@ -204,7 +205,10 @@ function StaffFrame({
               <SidebarMenu>
                 <SidebarMenuItem>
                   <SidebarMenuButton isActive={pathname === "/staff" || pathname.startsWith("/staff/projects")} asChild>
-                    <Link href="/staff">
+                    <Link
+                      href="/staff"
+                      aria-current={pathname === "/staff" || pathname.startsWith("/staff/projects") ? "page" : undefined}
+                    >
                       <Inbox />
                       <span>{t("inbox")}</span>
                     </Link>
@@ -222,7 +226,10 @@ function StaffFrame({
                 {user.role === "admin" ? (
                   <SidebarMenuItem>
                     <SidebarMenuButton isActive={pathname.startsWith("/staff/questionnaire")} asChild>
-                      <Link href="/staff/questionnaire">
+                      <Link
+                        href="/staff/questionnaire"
+                        aria-current={pathname.startsWith("/staff/questionnaire") ? "page" : undefined}
+                      >
                         <FileText />
                         <span>{t("questionnaire")}</span>
                       </Link>
@@ -232,7 +239,10 @@ function StaffFrame({
                 {user.role === "admin" ? (
                   <SidebarMenuItem>
                     <SidebarMenuButton isActive={pathname.startsWith("/staff/users")} asChild>
-                      <Link href="/staff/users">
+                      <Link
+                        href="/staff/users"
+                        aria-current={pathname.startsWith("/staff/users") ? "page" : undefined}
+                      >
                         <Users />
                         <span>{t("usersAccess")}</span>
                       </Link>
@@ -242,7 +252,10 @@ function StaffFrame({
                 {user.role === "admin" ? (
                   <SidebarMenuItem>
                     <SidebarMenuButton isActive={pathname.startsWith("/staff/pricing")} asChild>
-                      <Link href="/staff/pricing">
+                      <Link
+                        href="/staff/pricing"
+                        aria-current={pathname.startsWith("/staff/pricing") ? "page" : undefined}
+                      >
                         <Tags />
                         <span>{t("pricingCatalog")}</span>
                       </Link>

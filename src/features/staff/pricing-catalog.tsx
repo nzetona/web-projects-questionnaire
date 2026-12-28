@@ -151,7 +151,19 @@ export function PricingCatalog({
     estimateCount?: number;
     error?: string;
   }>({ loading: false });
-  const [pending, setPending] = useState(false);
+  const [savingRate, setSavingRate] = useState(false);
+  const [savingItem, setSavingItem] = useState(false);
+  const [archivingId, setArchivingId] = useState<string | null>(null);
+  const [pendingItems, setPendingItems] = useState<Record<string, true>>({});
+
+  function markItemPending(id: string, active: boolean) {
+    setPendingItems((current) => {
+      if (active) return { ...current, [id]: true };
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }
   const [notice, setNotice] = useState("");
   const [noticeIsError, setNoticeIsError] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<CatalogFieldError, string>>>({});
@@ -209,7 +221,7 @@ export function PricingCatalog({
   }
 
   function requestCloseDraft() {
-    if (pending) return;
+    if (savingItem) return;
     if (!isDraftDirty) {
       closeDraft();
       return;
@@ -277,7 +289,7 @@ export function PricingCatalog({
   }
 
   async function saveRate() {
-    setPending(true);
+    setSavingRate(true);
     setRateNotice("");
     setRateError(false);
     try {
@@ -299,7 +311,7 @@ export function PricingCatalog({
       setRateError(true);
       setRateNotice(t("networkError"));
     } finally {
-      setPending(false);
+      setSavingRate(false);
     }
   }
 
@@ -323,7 +335,7 @@ export function PricingCatalog({
       setNotice(t("catalogCustomRateRequired"));
       return;
     }
-    setPending(true);
+    setSavingItem(true);
     setNotice("");
     setNoticeIsError(false);
     setFieldErrors({});
@@ -345,12 +357,12 @@ export function PricingCatalog({
       setNoticeIsError(true);
       setNotice(t("networkError"));
     } finally {
-      setPending(false);
+      setSavingItem(false);
     }
   }
 
   async function duplicate(id: string) {
-    setPending(true);
+    markItemPending(id, true);
     setNotice("");
     setNoticeIsError(false);
     try {
@@ -365,12 +377,12 @@ export function PricingCatalog({
       setNoticeIsError(true);
       setNotice(t("networkError"));
     } finally {
-      setPending(false);
+      markItemPending(id, false);
     }
   }
 
   async function setActive(item: CatalogSnapshot, active: boolean) {
-    setPending(true);
+    markItemPending(item.id, true);
     setNotice("");
     setNoticeIsError(false);
     try {
@@ -389,7 +401,7 @@ export function PricingCatalog({
       setNoticeIsError(true);
       setNotice(t("networkError"));
     } finally {
-      setPending(false);
+      markItemPending(item.id, false);
     }
   }
 
@@ -417,9 +429,10 @@ export function PricingCatalog({
 
   async function confirmArchive() {
     if (!archiveTarget) return;
-    setPending(true);
+    const targetId = archiveTarget.id;
+    setArchivingId(targetId);
     try {
-      const res = await fetch(`/api/staff/pricing/${archiveTarget.id}/archive`, {
+      const res = await fetch(`/api/staff/pricing/${targetId}/archive`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ expectedRevision: archiveTarget.revision }),
@@ -450,12 +463,12 @@ export function PricingCatalog({
     } catch {
       setArchiveImpact((curr) => ({ ...curr, error: t("networkError") }));
     } finally {
-      setPending(false);
+      setArchivingId(null);
     }
   }
 
   async function restoreItem(item: CatalogSnapshot) {
-    setPending(true);
+    markItemPending(item.id, true);
     setNotice("");
     setNoticeIsError(false);
     try {
@@ -481,7 +494,7 @@ export function PricingCatalog({
       setNoticeIsError(true);
       setNotice(t("networkError"));
     } finally {
-      setPending(false);
+      markItemPending(item.id, false);
     }
   }
 
@@ -512,7 +525,7 @@ export function PricingCatalog({
               setRateError(false);
             }}
           />
-          <Button onClick={saveRate} disabled={pending}>{t("save")}</Button>
+          <Button onClick={saveRate} disabled={savingRate} aria-busy={savingRate || undefined}>{t("save")}</Button>
         </div>
         {rateNotice ? (
           <p
@@ -621,19 +634,25 @@ export function PricingCatalog({
                   <TableCell className={`sticky end-0 bg-card group-hover:bg-muted ${cellClass}`}>
                     <div className="flex items-center justify-end gap-1">
                       {item.archived ? (
-                        <Button size="sm" variant="outline" disabled={pending} onClick={() => void restoreItem(item)}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={Boolean(pendingItems[item.id])}
+                          aria-busy={Boolean(pendingItems[item.id]) || undefined}
+                          onClick={() => void restoreItem(item)}
+                        >
                           {t("restoreItem")}
                         </Button>
                       ) : (
                         <>
                           <Button size="sm" variant="outline" onClick={() => openEdit(item)}>{t("edit")}</Button>
                           <RowMenu>
-                            <DropdownMenuItem disabled={pending} onSelect={() => duplicate(item.id)}>{t("duplicate")}</DropdownMenuItem>
-                            <DropdownMenuItem disabled={pending} onSelect={() => setActive(item, !item.active)}>
+                            <DropdownMenuItem disabled={Boolean(pendingItems[item.id])} onSelect={() => duplicate(item.id)}>{t("duplicate")}</DropdownMenuItem>
+                            <DropdownMenuItem disabled={Boolean(pendingItems[item.id])} onSelect={() => setActive(item, !item.active)}>
                               {item.active ? t("deactivate") : t("activate")}
                             </DropdownMenuItem>
                             {!item.active ? (
-                              <DropdownMenuItem disabled={pending} onSelect={() => void openArchive(item)}>
+                              <DropdownMenuItem disabled={Boolean(pendingItems[item.id]) || archivingId === item.id} onSelect={() => void openArchive(item)}>
                                 {t("archiveItem")}
                               </DropdownMenuItem>
                             ) : null}
@@ -851,13 +870,13 @@ export function PricingCatalog({
           <DialogFooter className="gap-2 sm:justify-between">
             <div />
             <div className="flex gap-2">
-              <Button variant="outline" disabled={pending} onClick={requestCloseDraft}>{t("cancel")}</Button>
-              <Button onClick={saveItem} disabled={pending || !draft}>{draft?.id ? t("saveChanges") : t("addCatalogItem")}</Button>
+              <Button variant="outline" disabled={savingItem} onClick={requestCloseDraft}>{t("cancel")}</Button>
+              <Button onClick={saveItem} disabled={savingItem || !draft} aria-busy={savingItem || undefined}>{draft?.id ? t("saveChanges") : t("addCatalogItem")}</Button>
             </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <Dialog open={archiveTarget !== null} onOpenChange={(open) => { if (!open && !pending) setArchiveTarget(null); }}>
+      <Dialog open={archiveTarget !== null} onOpenChange={(open) => { if (!open && !archivingId) setArchiveTarget(null); }}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{t("archiveDialogTitle")}</DialogTitle>
@@ -908,13 +927,14 @@ export function PricingCatalog({
             )}
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={pending} onClick={() => setArchiveTarget(null)}>
+            <Button type="button" variant="outline" disabled={archivingId !== null} onClick={() => setArchiveTarget(null)}>
               {t("cancel")}
             </Button>
             <Button
               type="button"
               variant="destructive"
-              disabled={pending || archiveImpact.loading || !archiveImpact.canArchive}
+              disabled={archivingId !== null || archiveImpact.loading || !archiveImpact.canArchive}
+              aria-busy={archivingId !== null || undefined}
               onClick={() => void confirmArchive()}
             >
               {t("confirmArchive")}

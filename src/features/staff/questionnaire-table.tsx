@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
+import { Button } from "@/components/ui/button";
 import { OptionSelect } from "@/features/staff/option-select";
 
 export function RecordTable({
@@ -58,25 +59,27 @@ export function RecordTable({
           <span className="tabular-nums">
             {from}–{to} / {total}
           </span>
-          <button
+          <Button
             type="button"
-            className="h-8 rounded-lg border px-2 text-foreground disabled:opacity-40"
+            variant="outline"
+            size="sm"
             disabled={safePage <= 1}
             onClick={() => onPage(safePage - 1)}
           >
             {t("previousPage")}
-          </button>
+          </Button>
           <span className="tabular-nums">
             {safePage} / {pageCount}
           </span>
-          <button
+          <Button
             type="button"
-            className="h-8 rounded-lg border px-2 text-foreground disabled:opacity-40"
+            variant="outline"
+            size="sm"
             disabled={safePage >= pageCount}
             onClick={() => onPage(safePage + 1)}
           >
             {t("nextPage")}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
