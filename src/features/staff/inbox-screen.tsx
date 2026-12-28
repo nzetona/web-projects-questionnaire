@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/table";
 import {
   INBOX_STAGES,
+  stageBadgeVariant,
   type InboxCounts,
   type InboxFilters,
   type InboxRow,
@@ -360,7 +361,7 @@ export function InboxScreen({
                   <TableCell>{typeLabel(row.serviceId)}</TableCell>
                   <TableCell>{row.locale === "ar" ? t("languageArabic") : t("languageEnglish")}</TableCell>
                   <TableCell>
-                    <Badge variant="secondary">{stageLabel(row.stage)}</Badge>
+                    <Badge variant={stageBadgeVariant(row.stage)}>{stageLabel(row.stage)}</Badge>
                   </TableCell>
                   <TableCell className="tabular-nums">{formatDate(row.createdAt)}</TableCell>
                   <TableCell className="text-end">

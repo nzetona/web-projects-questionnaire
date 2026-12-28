@@ -328,7 +328,7 @@ export function EstimateRules({
               ]}
             />
           ) : null}
-          <Button type="button" size="sm" onClick={openNew}>
+          <Button type="button" size="sm" variant="outline" onClick={openNew}>
             {t("addRule")}
           </Button>
         </div>
@@ -378,7 +378,7 @@ export function EstimateRules({
                 <Button
                   type="button"
                   size="sm"
-                  variant="destructive"
+                  variant="destructive-outline"
                   onClick={() => confirmRemoveRule(rule)}
                 >
                   {t("removeLine")}

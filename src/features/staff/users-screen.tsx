@@ -322,7 +322,8 @@ export function UsersScreen({ actorId, users: initialUsers, events: initialEvent
         }
         action={<Button type="button" onClick={() => open("invite")}>{t("inviteUser")}</Button>}
       >
-        <table className="w-full text-sm">
+        <div className="w-full overflow-x-auto">
+        <table className="w-full min-w-[760px] text-sm">
           <thead className="border-b text-muted-foreground">
             <tr>
               {[t("nameColumn"), t("email"), t("role"), t("status"), t("lastLogin"), t("created"), ""].map((heading) => (
@@ -337,14 +338,30 @@ export function UsersScreen({ actorId, users: initialUsers, events: initialEvent
               <tr key={user.id} className="border-b last:border-0">
                 <td className="px-3 py-2">{user.name}</td>
                 <td className="px-3 py-2">
-                  <div>{user.email}</div>
+                  <div className="min-w-0 [overflow-wrap:anywhere]" dir="ltr">{user.email}</div>
                   {user.pendingEmail ? <div className="text-xs text-muted-foreground">{t("pendingEmail", { email: user.pendingEmail })} · {deliveryText(user.emailChangeDelivery)}</div> : null}
                   {user.invitationDelivery ? <div className="text-xs text-muted-foreground">{deliveryText(user.invitationDelivery)}</div> : null}
                 </td>
-                <td className="px-3 py-2">{user.role === "admin" ? t("roleAdmin") : t("roleStaff")}</td>
-                <td className="px-3 py-2"><Badge variant="outline">{user.status === "invited" ? t("statusInvited") : user.status === "deactivated" ? t("statusDeactivated") : user.status === "archived" ? t("statusArchived") : t("statusActive")}</Badge></td>
-                <td className="px-3 py-2">{loginText(user)}</td>
-                <td className="px-3 py-2">{stamp(user.createdAt)}</td>
+                <td className="px-3 py-2">
+                  <Badge variant={user.role === "admin" ? "info" : "muted"}>
+                    {user.role === "admin" ? t("roleAdmin") : t("roleStaff")}
+                  </Badge>
+                </td>
+                <td className="px-3 py-2">
+                  <Badge
+                    variant={
+                      user.status === "invited"
+                        ? "warning"
+                        : user.status === "deactivated" || user.status === "archived"
+                          ? "muted"
+                          : "success"
+                    }
+                  >
+                    {user.status === "invited" ? t("statusInvited") : user.status === "deactivated" ? t("statusDeactivated") : user.status === "archived" ? t("statusArchived") : t("statusActive")}
+                  </Badge>
+                </td>
+                <td className="px-3 py-2 tabular-nums">{loginText(user)}</td>
+                <td className="px-3 py-2 tabular-nums">{stamp(user.createdAt)}</td>
                 <td className="px-3 py-2">
                   <div className="flex justify-end gap-1">
                     <Button type="button" size="sm" variant="outline" disabled={user.status === "archived"} onClick={() => open("edit", user)}>{t("edit")}</Button>
@@ -370,6 +387,7 @@ export function UsersScreen({ actorId, users: initialUsers, events: initialEvent
             ))}
           </tbody>
         </table>
+        </div>
       </RecordTable>
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       {notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
@@ -378,7 +396,7 @@ export function UsersScreen({ actorId, users: initialUsers, events: initialEvent
         {events.length === 0 ? <p className="text-sm text-muted-foreground">{t("auditEmpty")}</p> : (
           <ul className="grid gap-2 text-sm">
             {events.map((event) => (
-              <li key={event.id} className="rounded-lg border px-3 py-2">
+              <li key={event.id} className="rounded-lg border bg-card px-3 py-2">
                 <span>{activityLine(event)}</span>
                 <span className="text-muted-foreground"> · {stamp(event.createdAt)}</span>
               </li>

@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { AlertTriangle, ChevronDown, ChevronUp, CircleHelp, MoreHorizontal, XIcon } from "lucide-react";
+import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -831,7 +832,7 @@ export function QuestionnaireEditor({
             <div className="grid gap-2">
               <h1 className="text-xl font-bold">{t("questionnaire")}</h1>
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="secondary" className="tabular-nums">
+                <Badge variant="success" className="tabular-nums">
                   {t("liveVersion")} {live ? live.versionNumber : t("unknownPublisher")}
                 </Badge>
                 <Badge variant={effectiveDirty || saveState === "failed" ? "destructive" : "outline"}>
@@ -865,21 +866,30 @@ export function QuestionnaireEditor({
           ) : null}
           {conflict ? <Button variant="outline" className="w-fit" onClick={() => void reloadDraft()}>{t("loadSavedDraft")}</Button> : null}
 
-          <div className="flex w-fit flex-wrap gap-1 rounded-lg border bg-muted/40 p-1">
-            {(["services", "questions", "rules", "history"] as const).map((item) => (
-              <Button
-                key={item}
-                size="sm"
-                variant={tab === item ? "default" : "ghost"}
-                onClick={() => setTab(item)}
-              >
-                {item === "services"
-                  ? t("servicesTab")
-                  : item === "rules"
-                    ? t("rulesTab")
-                    : t(item === "questions" ? "questionsTab" : "historyTab")}
-              </Button>
-            ))}
+          <div className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg border bg-muted/60 p-1">
+            {(["services", "questions", "rules", "history"] as const).map((item) => {
+              const active = tab === item;
+              return (
+                <Button
+                  key={item}
+                  size="sm"
+                  variant="ghost"
+                  className={cn(
+                    "border transition-colors",
+                    active
+                      ? "border-border/70 bg-card text-foreground shadow-xs hover:bg-card hover:text-foreground dark:border-white/10 dark:bg-secondary dark:hover:bg-secondary"
+                      : "border-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground dark:hover:bg-card/50",
+                  )}
+                  onClick={() => setTab(item)}
+                >
+                  {item === "services"
+                    ? t("servicesTab")
+                    : item === "rules"
+                      ? t("rulesTab")
+                      : t(item === "questions" ? "questionsTab" : "historyTab")}
+                </Button>
+              );
+            })}
           </div>
         </>
       ) : null}
@@ -1348,7 +1358,7 @@ function QuestionsTable({
           setPage(1);
         }}
         action={
-          <Button onClick={() => onEdit(null, prefillPlacement)}>
+          <Button variant="outline" onClick={() => onEdit(null, prefillPlacement)}>
             {t("newQuestion")}
           </Button>
         }
@@ -1460,7 +1470,7 @@ function QuestionsTable({
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="line-clamp-2 font-medium">{copy(item.label, locale) || item.id}</p>
                       {item.active === false ? (
-                        <Badge variant="secondary">{t("statusInactive")}</Badge>
+                        <Badge variant="muted">{t("statusInactive")}</Badge>
                       ) : null}
                     </div>
                   </TableCell>
@@ -1484,7 +1494,7 @@ function QuestionsTable({
                   </TableCell>
                   <TableCell className={cellClass}><Badge variant="outline">{answerTypeLabel(item.type, t)}</Badge></TableCell>
                   <TableCell className={cellClass}>
-                    <Badge variant={item.required ? "default" : "secondary"}>{item.required ? t("requiredField") : t("optionalField")}</Badge>
+                    <Badge variant={item.required ? "info" : "muted"}>{item.required ? t("requiredField") : t("optionalField")}</Badge>
                   </TableCell>
                   <TableCell className={`max-w-56 whitespace-normal ${cellClass}`}>
                     <ConditionCell
@@ -1649,7 +1659,7 @@ function HistoryTable({
                 <TableCell className={cellClass}>
                   <div className="flex items-center gap-2">
                     <span className="font-medium tabular-nums">{version.versionNumber}</span>
-                    {version.live ? <Badge>{t("liveBadge")}</Badge> : null}
+                    {version.live ? <Badge variant="success">{t("liveBadge")}</Badge> : null}
                   </div>
                 </TableCell>
                 <TableCell className={`tabular-nums ${cellClass}`}>

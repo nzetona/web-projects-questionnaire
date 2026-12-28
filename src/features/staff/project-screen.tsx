@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
+import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { EstimateLineView, PartyTotals } from "@/features/estimates/money";
@@ -17,7 +18,7 @@ import { PricingReview } from "./pricing-review";
 import type { ReviewFinding, SuggestionDiff } from "@/features/estimates/suggest";
 import type { EstimateReviewStamp } from "@/features/estimates/review-stamp";
 import type { CatalogSnapshot } from "@/features/estimates/suggest";
-import type { InboxRow, InboxStage } from "./inbox-model";
+import { stageBadgeVariant, type InboxRow, type InboxStage } from "./inbox-model";
 import { ProjectControls } from "./project-dialog";
 import { ProposalRevisions } from "./proposal-revisions";
 
@@ -167,7 +168,7 @@ export function ProjectScreen({
         <div className="grid gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold tracking-tight lg:text-2xl">{project.projectName || project.contactName || t("unnamed")}</h1>
-            <Badge variant="secondary">{stageLabel(project.stage)}</Badge>
+            <Badge variant={stageBadgeVariant(project.stage)}>{stageLabel(project.stage)}</Badge>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span className="min-w-0 font-mono [overflow-wrap:anywhere]" dir="ltr">{project.publicReference}</span>
@@ -189,24 +190,37 @@ export function ProjectScreen({
       </dl>
       {viewerIsAdmin ? <ProjectControls row={project} owners={owners} stageLabel={stageLabel} /> : null}
       <BriefEmailJobs projectId={project.id} jobs={briefJobs} viewerIsAdmin={viewerIsAdmin} />
-      <div className="flex flex-wrap gap-1" role="tablist" onKeyDown={handleTabKeyDown}>
-        {tabs.map((item) => (
-          <Button
-            key={item}
-            ref={(el) => { tabRefs.current[item] = el; }}
-            id={`${tabsId}-tab-${item}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === item}
-            aria-controls={`${tabsId}-panel-${item}`}
-            tabIndex={tab === item ? 0 : -1}
-            variant={tab === item ? "default" : "outline"}
-            size="sm"
-            onClick={() => setTab(item)}
-          >
-            {t(tabMessage[item])}
-          </Button>
-        ))}
+      <div
+        className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg border bg-muted/60 p-1"
+        role="tablist"
+        onKeyDown={handleTabKeyDown}
+      >
+        {tabs.map((item) => {
+          const active = tab === item;
+          return (
+            <Button
+              key={item}
+              ref={(el) => { tabRefs.current[item] = el; }}
+              id={`${tabsId}-tab-${item}`}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              aria-controls={`${tabsId}-panel-${item}`}
+              tabIndex={active ? 0 : -1}
+              variant="ghost"
+              size="sm"
+              className={cn(
+                "border transition-colors",
+                active
+                  ? "border-border/70 bg-card text-foreground shadow-xs hover:bg-card hover:text-foreground dark:border-white/10 dark:bg-secondary dark:hover:bg-secondary"
+                  : "border-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground dark:hover:bg-card/50",
+              )}
+              onClick={() => setTab(item)}
+            >
+              {t(tabMessage[item])}
+            </Button>
+          );
+        })}
       </div>
       <div
         role="tabpanel"
@@ -270,7 +284,7 @@ function Meta({ label, value }: { label: string; value: string }) {
 
 function BriefAnswers({ groups }: { groups: BriefStepGroup[] }) {
   return (
-    <div className="grid gap-4">
+    <div className="grid max-w-4xl gap-4">
       {groups.map((group) => (
         <section key={group.id} className="grid gap-3 rounded-xl border bg-card p-4">
           <h2 className="text-sm font-medium">{group.title}</h2>

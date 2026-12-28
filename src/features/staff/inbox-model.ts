@@ -7,6 +7,20 @@ export const INBOX_STAGES = [
 
 export type InboxStage = (typeof INBOX_STAGES)[number];
 
+export type StageBadgeVariant = "info" | "warning" | "success";
+
+export function stageBadgeVariant(stage: InboxStage): StageBadgeVariant {
+  switch (stage) {
+    case "New Discovery":
+      return "info";
+    case "Call Scheduled":
+      return "warning";
+    case "Proposal Sent":
+    case "Onboarded":
+      return "success";
+  }
+}
+
 export type InboxRow = {
   id: string;
   publicReference: string;

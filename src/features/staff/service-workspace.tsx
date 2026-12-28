@@ -459,7 +459,7 @@ function ServicesList({
           setPageSize(size);
           setPage(1);
         }}
-        action={<Button onClick={onCreate}>{t("addService", { label: concept })}</Button>}
+        action={<Button variant="outline" onClick={onCreate}>{t("addService", { label: concept })}</Button>}
       >
         <Table className="min-w-[860px]">
           <TableHeader>
@@ -519,7 +519,7 @@ function ServicesList({
                   <TableCell className={`tabular-nums ${cellClass}`}>{stats.questions}</TableCell>
                   <TableCell className={`whitespace-normal ${cellClass}`}>
                     {stats.issues.length === 0 ? (
-                      <Badge variant="outline">{t("completeStatus")}</Badge>
+                      <Badge variant="success">{t("completeStatus")}</Badge>
                     ) : (
                       <span className="text-sm text-muted-foreground">{stats.issues.join(" · ")}</span>
                     )}
@@ -1023,18 +1023,27 @@ function ServiceEditor({
         </div>
       ) : null}
 
-      <div className="flex w-fit flex-wrap gap-1 rounded-lg border bg-muted/40 p-1">
-        {stages.map((item) => (
-          <Button
-            key={item.id}
-            size="sm"
-            variant={stage === item.id ? "default" : "ghost"}
-            disabled={creating && item.id !== "details" && !serviceId}
-            onClick={() => handleStageChange(item.id)}
-          >
-            {item.label}
-          </Button>
-        ))}
+      <div className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg border bg-muted/60 p-1">
+        {stages.map((item) => {
+          const active = stage === item.id;
+          return (
+            <Button
+              key={item.id}
+              size="sm"
+              variant="ghost"
+              disabled={creating && item.id !== "details" && !serviceId}
+              className={cn(
+                "border transition-colors",
+                active
+                  ? "border-border/70 bg-card text-foreground shadow-xs hover:bg-card hover:text-foreground dark:border-white/10 dark:bg-secondary dark:hover:bg-secondary"
+                  : "border-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground dark:hover:bg-card/50",
+              )}
+              onClick={() => handleStageChange(item.id)}
+            >
+              {item.label}
+            </Button>
+          );
+        })}
       </div>
 
       {stage === "details" ? (
@@ -1671,7 +1680,7 @@ function ServiceOutline({
                                     <div className="flex flex-wrap items-center gap-2">
                                       <p className="font-medium text-sm">{copy(question.label, locale) || question.id}</p>
                                       {question.active === false ? (
-                                        <Badge variant="secondary" className="text-xs">{t("statusInactive")}</Badge>
+                                        <Badge variant="muted" className="text-xs">{t("statusInactive")}</Badge>
                                       ) : null}
                                     </div>
                                     {depTitles.length > 0 ? (
@@ -1756,7 +1765,7 @@ function ServiceOutline({
                                   </span>
                                 ) : null}
                                 {question.active === false ? (
-                                  <Badge variant="secondary">{t("statusInactive")}</Badge>
+                                  <Badge variant="muted">{t("statusInactive")}</Badge>
                                 ) : null}
                               </div>
                               <p className="text-sm text-muted-foreground">
@@ -2610,7 +2619,7 @@ function CopyQuestionDialog({
                         </Badge>
                       ) : null}
                       {question.required ? (
-                        <Badge variant="secondary" className="text-[11px] font-normal py-0 text-amber-800 dark:text-amber-300">
+                        <Badge variant="info" className="text-[11px] font-normal py-0">
                           {t("requiredField")}
                         </Badge>
                       ) : null}

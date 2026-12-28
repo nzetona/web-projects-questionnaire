@@ -3,11 +3,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { FileText, Inbox, Tags, Users } from "lucide-react";
+import { ChevronRight, FileText, Inbox, Tags, Users } from "lucide-react";
 import { useTranslations, NextIntlClientProvider } from "next-intl";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Button } from "@/components/ui/button";
 import { DirectionProvider } from "@/components/ui/direction";
+import { Separator } from "@/components/ui/separator";
+import { cn } from "cn";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -122,6 +123,16 @@ function StaffFrame({
   }
   const newInboxCount = polledInboxCount ?? initialNewInboxCount;
   const side = locale === "ar" ? "right" : "left";
+  const isProjectPage = pathname.startsWith("/staff/projects/");
+  const sectionLabel = pathname.startsWith("/staff/questionnaire")
+    ? t("questionnaire")
+    : pathname.startsWith("/staff/users")
+      ? t("usersAccess")
+      : pathname.startsWith("/staff/pricing")
+        ? t("pricingCatalog")
+        : pathname.startsWith("/staff/account")
+          ? t("myAccount")
+          : t("inbox");
 
   useEffect(() => {
     let cancelled = false;
@@ -267,19 +278,32 @@ function StaffFrame({
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter>
-          <div className="flex gap-1 px-2">
-            {(["en", "ar"] as const).map((item) => (
-              <Button
-                key={item}
-                type="button"
-                size="sm"
-                variant={locale === item ? "default" : "outline"}
-                aria-pressed={locale === item}
-                onClick={() => onLocaleChange(item)}
-              >
-                {item === "en" ? t("languageEnglish") : t("languageArabic")}
-              </Button>
-            ))}
+          <div className="px-2">
+            <div
+              role="group"
+              aria-label={t("language")}
+              className="grid grid-cols-2 gap-0.5 rounded-lg border border-sidebar-border bg-black/[0.04] p-0.5 dark:bg-white/[0.05]"
+            >
+              {(["en", "ar"] as const).map((item) => {
+                const active = locale === item;
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onLocaleChange(item)}
+                    className={cn(
+                      "rounded-md border px-2 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      active
+                        ? "border-border/70 bg-background text-foreground shadow-xs dark:border-white/10 dark:bg-secondary dark:text-foreground"
+                        : "border-transparent text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {item === "en" ? t("languageEnglish") : t("languageArabic")}
+                  </button>
+                );
+              })}
+            </div>
           </div>
           <SidebarMenu>
             <SidebarMenuItem>
@@ -308,14 +332,34 @@ function StaffFrame({
           </SidebarMenu>
         </SidebarFooter>
       </Sidebar>
-      <SidebarInset className="scroll-pt-16">
+      <SidebarInset className="min-w-0 scroll-pt-16">
         <header className="sticky top-0 z-50 flex h-14 shrink-0 items-center gap-2 border-b bg-background/90 px-4 backdrop-blur-md md:rounded-t-xl">
           <SidebarTrigger />
+          <Separator orientation="vertical" className="mx-1 h-4" />
+          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
+            {isProjectPage ? (
+              <>
+                <Link
+                  href="/staff"
+                  className="shrink-0 text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {t("inbox")}
+                </Link>
+                <ChevronRight
+                  className="size-3.5 shrink-0 text-muted-foreground/70 rtl:rotate-180"
+                  aria-hidden="true"
+                />
+                <span className="truncate font-medium text-foreground">{t("project")}</span>
+              </>
+            ) : (
+              <span className="truncate font-medium text-foreground">{sectionLabel}</span>
+            )}
+          </nav>
           <div className="ms-auto flex items-center gap-2">
             <ThemeToggle />
           </div>
         </header>
-        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col p-6">
+        <div className="mx-auto flex w-full min-w-0 max-w-[1440px] flex-1 flex-col px-4 py-6 sm:px-6 lg:px-8">
           {signOutError ? (
             <p className="mb-4 text-sm text-destructive" role="alert">
               {signOutError}
