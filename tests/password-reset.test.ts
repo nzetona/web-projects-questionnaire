@@ -126,10 +126,12 @@ describe("password recovery outbox", () => {
     expect(await adminSendPasswordReset({ id: admin.id, role: "admin" }, active.id, "ar", "mailpit")).toMatchObject({ kind: "confirmation_required" });
     const [stillFailed] = await db.select().from(emailJob).where(eq(emailJob.id, queued?.id ?? ""));
     expect(stillFailed?.status).toBe("failed");
+    await db.update(emailJob).set({ attempts: 5, error: "Delivery attempts are exhausted." }).where(eq(emailJob.id, queued?.id ?? ""));
     expect(await adminSendPasswordReset({ id: admin.id, role: "admin" }, active.id, "ar", "mailpit", true)).toMatchObject({ kind: "ok" });
     const [retried] = await db.select().from(emailJob).where(eq(emailJob.recipient, activeEmail));
     expect(retried?.id).toBe(queued?.id);
     expect(retried?.status).toBe("queued");
+    expect(retried?.attempts).toBe(0);
     const audits = await db.select().from(accountAudit).where(eq(accountAudit.targetUserId, active.id));
     expect(audits.some((row) => row.event === "password_reset_resend_confirmed" && row.actorId === admin.id)).toBe(true);
 

@@ -1,9 +1,13 @@
 import { readBoundedBody } from "@/server/http/bounded-body";
 import { resumeAttempt } from "@/server/questionnaire/attempt";
+import { allowPublicRequest } from "@/server/questionnaire/public-limit";
 
 const MAX_RESUME_BODY_BYTES = 4096;
 
 export async function POST(request: Request) {
+  if (!(await allowPublicRequest(request, "resume"))) {
+    return Response.json({ error: "limited" }, { status: 429 });
+  }
   const secret = request.headers.get("Questionnaire-Attempt");
   if (!secret) return Response.json({ error: "missing_attempt" }, { status: 400 });
 

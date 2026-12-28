@@ -12,6 +12,9 @@ import { allowAttempt } from "./rate-limit.ts";
 import { appUrl, issueAccountToken, revokeAccountTokens, takeAccountToken } from "./tokens.ts";
 
 const JOB_TYPE = "password_recovery";
+const RESET_WINDOW_MS = 15 * 60 * 1000;
+const RESET_RECIPIENT_LIMIT = 3;
+const RESET_COOLDOWN_MS = 60 * 1000;
 
 function recipientAddress(value: string): string | null {
   const email = value.trim().toLowerCase();
@@ -63,7 +66,9 @@ export async function queuePasswordReset(
   if (!recipient || !language) return { kind: "invalid" as const };
   if (mode === "disabled") return { kind: "disabled" as const };
   if (!canQueueEmail(mode)) return { kind: "unavailable" as const };
-  if (!(await allowAttempt(`reset:${recipient}`, 30, 15 * 60 * 1000))) return { kind: "ok" as const };
+  if (!options?.actorId && !(await allowAttempt(`reset:${recipient}`, RESET_RECIPIENT_LIMIT, RESET_WINDOW_MS))) {
+    return { kind: "ok" as const };
+  }
 
   const [found] = await db
     .select({ id: user.id, status: user.status })
@@ -81,6 +86,7 @@ export async function queuePasswordReset(
         deliveryUncertain: emailJob.deliveryUncertain,
         error: emailJob.error,
         dispatchToken: emailJob.dispatchToken,
+        updatedAt: emailJob.updatedAt,
       })
       .from(emailJob)
       .where(and(eq(emailJob.recipient, recipient), eq(emailJob.jobType, JOB_TYPE)))
@@ -92,6 +98,15 @@ export async function queuePasswordReset(
     const confirmed = Boolean(
       existing && ((deliveryIsUncertain(existing) && options?.providerNotAccepted) || options?.dispatchAbandoned),
     );
+    if (
+      existing &&
+      !confirmed &&
+      !options?.actorId &&
+      existing.status !== "queued" &&
+      now.getTime() - existing.updatedAt.getTime() < RESET_COOLDOWN_MS
+    ) {
+      return { kind: "ok" as const };
+    }
     if (existing) {
       if (existing.status !== "sending") {
         await tx
@@ -101,6 +116,7 @@ export async function queuePasswordReset(
             locale: language,
             error: null,
             updatedAt: now,
+            attempts: 0,
             deliveryUncertain: false,
             claimExpiresAt: null,
             claimToken: null,
