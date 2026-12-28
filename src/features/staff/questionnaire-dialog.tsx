@@ -2,7 +2,7 @@
 
 import { useId, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { AlertTriangle, ChevronDown, ChevronUp, Copy } from "lucide-react";
+import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/features/staff/confirm-dialog";
 import { OptionSelect } from "@/features/staff/option-select";
@@ -365,7 +365,12 @@ export function QuestionDialog({
         {tabs.map((item) => (
           <Button key={item} type="button" size="sm" variant={dialogTab === item ? "default" : "outline"} onClick={() => onTab(item)}>
             {t(item === "content" ? "contentTab" : item === "answer" ? "answerTab" : item === "placement" ? "placementTab" : "conditionsTab")}
-            {issues.some((issue) => issue.tab === item) ? " •" : ""}
+            {issues.some((issue) => issue.tab === item) ? (
+              <>
+                <span aria-hidden="true"> •</span>
+                <span className="sr-only"> ({t("tabHasErrors")})</span>
+              </>
+            ) : null}
           </Button>
         ))}
       </div>
@@ -1127,7 +1132,15 @@ function RuleList({
               <Input value={rule.value} aria-label={t("conditionValue")} onChange={(event) => setRule(index, { ...rule, value: event.target.value })} />
             )}
             <p className="text-sm text-muted-foreground">
-              {source ? `“${copy(source.label, locale)}” → “${operatorLabel(rule.op)}” → “${multiple ? rule.values.map((value) => copy(options.find((option) => option.value === value)?.label ?? { en: value, ar: value }, locale)).join(", ") : copy(options.find((option) => option.value === rule.value)?.label ?? { en: rule.value, ar: rule.value }, locale)}”` : null}
+              {source ? (
+                <>
+                  {`“${copy(source.label, locale)}” `}
+                  <ArrowRight className="inline size-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
+                  {` “${operatorLabel(rule.op)}” `}
+                  <ArrowRight className="inline size-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
+                  {` “${multiple ? rule.values.map((value) => copy(options.find((option) => option.value === value)?.label ?? { en: value, ar: value }, locale)).join(", ") : copy(options.find((option) => option.value === rule.value)?.label ?? { en: rule.value, ar: rule.value }, locale)}”`}
+                </>
+              ) : null}
             </p>
             {builder.rules.length > 1 ? (
               <Button type="button" size="sm" variant="outline" className="w-fit" onClick={() => onChange({ ...builder, rules: builder.rules.filter((_, itemIndex) => itemIndex !== index) })}>{t("removeCondition")}</Button>

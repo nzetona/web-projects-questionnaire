@@ -154,7 +154,7 @@ export function ProjectScreen({
             <Badge variant="secondary">{stageLabel(project.stage)}</Badge>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <span className="font-mono">{project.publicReference}</span>
+            <span className="min-w-0 font-mono [overflow-wrap:anywhere]" dir="ltr">{project.publicReference}</span>
             <Button type="button" variant="outline" size="sm" onClick={copyReference}>
               {copied ? t("copied") : t("copyReference")}
             </Button>

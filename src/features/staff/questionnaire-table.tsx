@@ -55,7 +55,7 @@ export function RecordTable({
           />
         </label>
         <div className="flex items-center gap-2">
-          <span>
+          <span className="tabular-nums">
             {from}–{to} / {total}
           </span>
           <button
@@ -66,7 +66,7 @@ export function RecordTable({
           >
             {t("previousPage")}
           </button>
-          <span>
+          <span className="tabular-nums">
             {safePage} / {pageCount}
           </span>
           <button

@@ -444,9 +444,11 @@ export function EstimateLines({
     <section className="grid gap-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-sm font-medium">{t("estimate")}</h2>
-        <Button type="button" size="sm" onClick={openAdd}>
-          {t("addLine")}
-        </Button>
+        {lines.length > 0 ? (
+          <Button type="button" size="sm" onClick={openAdd}>
+            {t("addLine")}
+          </Button>
+        ) : null}
       </div>
       {differsFromApproved ? <p className="text-sm text-muted-foreground">{t("estimateChanged")}</p> : null}
       {lines.length === 0 ? (

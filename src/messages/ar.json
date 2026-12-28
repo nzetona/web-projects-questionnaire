@@ -113,6 +113,7 @@
     "answerTab": "إعدادات الإجابة",
     "placementTab": "الموضع",
     "conditionsTab": "الشروط",
+    "tabHasErrors": "يحتوي على أخطاء تحقق",
     "saveQuestion": "حفظ",
     "cancel": "إلغاء",
     "generatedId": "معرّف السؤال",

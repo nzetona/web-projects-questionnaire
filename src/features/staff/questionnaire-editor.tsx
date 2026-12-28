@@ -293,6 +293,8 @@ export function QuestionnaireEditor({
   const returnFocus = useRef<HTMLElement | null>(null);
   const idPrefix = useId();
   const publishErrorId = `${idPrefix}-publish-error`;
+  const publishHintId = `${idPrefix}-publish-hint`;
+  const publishSummaryHintId = `${idPrefix}-publish-summary-hint`;
   const { ask, confirm } = useConfirmDialog();
 
   const definition = draft?.definition;
@@ -829,23 +831,33 @@ export function QuestionnaireEditor({
             <div className="grid gap-2">
               <h1 className="text-xl font-bold">{t("questionnaire")}</h1>
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="secondary">
+                <Badge variant="secondary" className="tabular-nums">
                   {t("liveVersion")} {live ? live.versionNumber : t("unknownPublisher")}
                 </Badge>
                 <Badge variant={effectiveDirty || saveState === "failed" ? "destructive" : "outline"}>
                   {saveState === "saving" ? t("draftSaving") : saveState === "failed" ? t("draftSaveFailed") : effectiveDirty ? t("draftUnsaved") : saveState === "saved" ? t("draftSavedStatus") : t("draftNoChanges")}
                 </Badge>
-                {savedAt ? <span className="text-sm text-muted-foreground">{t("lastSaved", { time: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Dubai" }).format(new Date(savedAt)) })}</span> : null}
+                {savedAt ? <span className="text-sm tabular-nums text-muted-foreground">{t("lastSaved", { time: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Dubai" }).format(new Date(savedAt)) })}</span> : null}
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" disabled={busy} onClick={() => void discard()}>{t("discardDraft")}</Button>
               <Button variant="outline" disabled={busy || saveState === "saving"} onClick={() => void saveDraft()}>{t("saveDraft")}</Button>
               <Button variant="outline" onClick={() => setPreview({ kind: "draft" })}>{t("previewDraft")}</Button>
-              <Button disabled={busy || effectiveDirty} onClick={() => void openPublish()}>{t("publishVersion")}</Button>
+              <Button
+                disabled={busy || effectiveDirty}
+                aria-describedby={effectiveDirty ? publishHintId : undefined}
+                onClick={() => void openPublish()}
+              >
+                {t("publishVersion")}
+              </Button>
             </div>
           </div>
-          {effectiveDirty ? <p className="text-sm text-muted-foreground">{t("saveBeforePublish")}</p> : null}
+          {effectiveDirty ? (
+            <p id={publishHintId} className="text-sm text-muted-foreground">
+              {t("saveBeforePublish")}
+            </p>
+          ) : null}
           {message ? (
             <p className={conflict || saveState === "failed" ? "text-sm text-destructive" : "text-sm"} role="alert">
               {message}
@@ -1044,10 +1056,22 @@ export function QuestionnaireEditor({
               <Input
                 value={summary}
                 aria-invalid={publishIssues.length > 0 || undefined}
-                aria-describedby={publishIssues.length > 0 ? publishErrorId : undefined}
+                aria-describedby={
+                  [
+                    !summary.trim() ? publishSummaryHintId : null,
+                    publishIssues.length > 0 ? publishErrorId : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" ") || undefined
+                }
                 onChange={(event) => setSummary(event.target.value)}
               />
             </Label>
+            {!summary.trim() ? (
+              <p id={publishSummaryHintId} className="text-xs text-muted-foreground">
+                {t("publishRequiresSummary")}
+              </p>
+            ) : null}
             {publishIssues.length > 0 ? (
               <div id={publishErrorId} role="alert" className="grid gap-1">
                 {publishIssues.map((issue) => (
@@ -1063,7 +1087,13 @@ export function QuestionnaireEditor({
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPublishOpen(false)}>{t("cancel")}</Button>
-            <Button disabled={busy || !summary.trim()} onClick={() => void publish()}>{t("publishVersion")}</Button>
+            <Button
+              disabled={busy || !summary.trim()}
+              aria-describedby={!summary.trim() ? publishSummaryHintId : undefined}
+              onClick={() => void publish()}
+            >
+              {t("publishVersion")}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1466,7 +1496,7 @@ function QuestionsTable({
                       issue={conditionIssues.get(item.id)}
                     />
                   </TableCell>
-                  <TableCell className={`sticky end-0 bg-card group-hover:bg-muted/50 ${cellClass}`}>
+                  <TableCell className={`sticky end-0 bg-card group-hover:bg-muted ${cellClass}`}>
                     <div className="flex items-center justify-end gap-1">
                       <Button
                         size="sm"
@@ -1618,18 +1648,18 @@ function HistoryTable({
               <TableRow key={version.id} className={rowClass}>
                 <TableCell className={cellClass}>
                   <div className="flex items-center gap-2">
-                    <span className="font-medium">{version.versionNumber}</span>
+                    <span className="font-medium tabular-nums">{version.versionNumber}</span>
                     {version.live ? <Badge>{t("liveBadge")}</Badge> : null}
                   </div>
                 </TableCell>
-                <TableCell className={cellClass}>
+                <TableCell className={`tabular-nums ${cellClass}`}>
                   {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Dubai" }).format(new Date(version.createdAt))}
                 </TableCell>
                 <TableCell className={cellClass}>{version.publisherName ?? t("unknownPublisher")}</TableCell>
                 <TableCell className={`max-w-xs whitespace-normal ${cellClass}`}>
                   <p className="line-clamp-2">{version.changeSummary?.trim() ? version.changeSummary : t("noSummary")}</p>
                 </TableCell>
-                <TableCell className={`sticky end-0 bg-card group-hover:bg-muted/50 ${cellClass}`}>
+                <TableCell className={`sticky end-0 bg-card group-hover:bg-muted ${cellClass}`}>
                   <div className="flex items-center justify-end gap-1">
                     <Button size="sm" variant="outline" onClick={() => onPreview(version)}>{t("previewVersion")}</Button>
                     <RowMenu>
@@ -1650,11 +1680,11 @@ function HistoryTable({
         </DialogHeader>
         {details ? (
           <dl className="grid gap-3 text-sm">
-            <div><dt className="text-muted-foreground">{t("versionNumber")}</dt><dd>{details.versionNumber}{details.live ? ` · ${t("liveBadge")}` : ""}</dd></div>
-            <div><dt className="text-muted-foreground">{t("publishedAt")}</dt><dd>{new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "long", timeZone: "Asia/Dubai" }).format(new Date(details.createdAt))}</dd></div>
+            <div><dt className="text-muted-foreground">{t("versionNumber")}</dt><dd className="tabular-nums">{details.versionNumber}{details.live ? ` · ${t("liveBadge")}` : ""}</dd></div>
+            <div><dt className="text-muted-foreground">{t("publishedAt")}</dt><dd className="tabular-nums">{new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "long", timeZone: "Asia/Dubai" }).format(new Date(details.createdAt))}</dd></div>
             <div><dt className="text-muted-foreground">{t("publishedBy")}</dt><dd>{details.publisherName ?? t("unknownPublisher")}</dd></div>
             <div><dt className="text-muted-foreground">{t("changeSummary")}</dt><dd>{details.changeSummary?.trim() ? details.changeSummary : t("noSummary")}</dd></div>
-            <div><dt className="text-muted-foreground">{t("restoredFrom")}</dt><dd>{details.restoredFromVersionId ? (source?.versionNumber ?? t("unknownPublisher")) : "—"}</dd></div>
+            <div><dt className="text-muted-foreground">{t("restoredFrom")}</dt><dd className="tabular-nums">{details.restoredFromVersionId ? (source?.versionNumber ?? t("unknownPublisher")) : "—"}</dd></div>
           </dl>
         ) : null}
       </DialogContent>

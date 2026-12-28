@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Plus, Search, X } from "lucide-react";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -367,7 +367,7 @@ export function EstimateRules({
                 <span className="text-xs text-muted-foreground">
                   {t(`operator_${rule.operator}`)}
                   {conditionDetail ? `: ${conditionDetail}` : ""}
-                  {" → "}
+                  {" "}<ArrowRight className="inline size-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />{" "}
                   <span className="text-foreground">{item?.internalName ?? rule.catalogItemId}</span>
                 </span>
               </div>
@@ -555,7 +555,7 @@ function SearchableQuestionPicker({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="w-[calc(var(--radix-popover-trigger-width))] min-w-[320px] max-w-full p-2"
+        className="w-[calc(var(--radix-popover-trigger-width))] min-w-[320px] max-w-[calc(100vw-2rem)] p-2"
       >
         <div className="relative mb-2">
           <Search className="absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground pointer-events-none" aria-hidden="true" />
@@ -760,7 +760,7 @@ function SearchableCatalogPicker({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="w-[calc(var(--radix-popover-trigger-width))] min-w-[320px] max-w-full p-2"
+        className="w-[calc(var(--radix-popover-trigger-width))] min-w-[320px] max-w-[calc(100vw-2rem)] p-2"
       >
         <div className="relative mb-2">
           <Search className="absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground pointer-events-none" aria-hidden="true" />
@@ -850,7 +850,7 @@ function SearchableCatalogPicker({
               onQuickCreate();
             }}
           >
-            <Plus className="size-3.5 inline-start" />
+            <Plus className="size-3.5" data-icon="inline-start" />
             {t("newCatalogItem")}
           </Button>
         </div>

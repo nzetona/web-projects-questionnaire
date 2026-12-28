@@ -113,6 +113,7 @@
     "answerTab": "Answer settings",
     "placementTab": "Placement",
     "conditionsTab": "Conditions",
+    "tabHasErrors": "Has validation issues",
     "saveQuestion": "Save",
     "cancel": "Cancel",
     "generatedId": "Question id",

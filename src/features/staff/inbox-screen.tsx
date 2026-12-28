@@ -197,7 +197,7 @@ export function InboxScreen({
           disabled={!publicLinks.hasPublishedQuestionnaire}
           onClick={() => setLinksOpen(true)}
         >
-          <Link2 className="size-4 inline-start" />
+          <Link2 className="size-4" data-icon="inline-start" />
           {t("liveLinksButton")}
         </Button>
       </div>
@@ -349,12 +349,12 @@ export function InboxScreen({
             ) : (
               rows.map((row) => (
                 <TableRow key={row.id}>
-                  <TableCell className="font-medium">{row.publicReference}</TableCell>
+                  <TableCell className="font-medium tabular-nums">{row.publicReference}</TableCell>
                   <TableCell>{row.projectName || row.contactName || t("unnamed")}</TableCell>
                   <TableCell>
                     <div className="grid">
                       <span>{row.contactName || t("unnamed")}</span>
-                      <span className="text-xs text-muted-foreground">{row.contactEmail}</span>
+                      <span className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]" dir="ltr">{row.contactEmail}</span>
                     </div>
                   </TableCell>
                   <TableCell>{typeLabel(row.serviceId)}</TableCell>
@@ -362,7 +362,7 @@ export function InboxScreen({
                   <TableCell>
                     <Badge variant="secondary">{stageLabel(row.stage)}</Badge>
                   </TableCell>
-                  <TableCell>{formatDate(row.createdAt)}</TableCell>
+                  <TableCell className="tabular-nums">{formatDate(row.createdAt)}</TableCell>
                   <TableCell className="text-end">
                     <Button variant="outline" size="sm" asChild>
                       <Link href={`/staff/projects/${row.id}`}>{t("view")}</Link>
@@ -386,7 +386,7 @@ export function InboxScreen({
               <p className="text-xs font-medium text-muted-foreground">{t("generalQuestionnaireLink")}</p>
               {publicLinks.generalUrl ? (
                 <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/30 p-3">
-                  <span className="min-w-0 truncate font-mono text-xs" dir="ltr">
+                  <span className="min-w-0 font-mono text-xs [overflow-wrap:anywhere]" dir="ltr">
                     {publicLinks.generalUrl}
                   </span>
                   <Button
@@ -398,12 +398,12 @@ export function InboxScreen({
                   >
                     {copiedKey === "general" ? (
                       <>
-                        <Check className="size-3.5 inline-start" />
+                        <Check className="size-3.5" data-icon="inline-start" />
                         {t("liveLinkCopied")}
                       </>
                     ) : (
                       <>
-                        <Copy className="size-3.5 inline-start" />
+                        <Copy className="size-3.5" data-icon="inline-start" />
                         {t("copyLiveLink")}
                       </>
                     )}
@@ -427,7 +427,7 @@ export function InboxScreen({
                         <span className="truncate font-medium">
                           {service.label[locale] || service.label.en}
                         </span>
-                        <span className="truncate font-mono text-xs text-muted-foreground" dir="ltr">
+                        <span className="min-w-0 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]" dir="ltr">
                           {service.url}
                         </span>
                       </div>
@@ -440,12 +440,12 @@ export function InboxScreen({
                       >
                         {copiedKey === service.serviceId ? (
                           <>
-                            <Check className="size-3.5 inline-start" />
+                            <Check className="size-3.5" data-icon="inline-start" />
                             {t("liveLinkCopied")}
                           </>
                         ) : (
                           <>
-                            <Copy className="size-3.5 inline-start" />
+                            <Copy className="size-3.5" data-icon="inline-start" />
                             {t("copyLiveLink")}
                           </>
                         )}

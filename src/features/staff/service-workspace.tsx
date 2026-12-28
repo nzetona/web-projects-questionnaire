@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   ArrowUpDown,
   Check,
   ChevronDown,
@@ -514,8 +515,8 @@ function ServicesList({
                       }
                     />
                   </TableCell>
-                  <TableCell className={cellClass}>{stats.steps}</TableCell>
-                  <TableCell className={cellClass}>{stats.questions}</TableCell>
+                  <TableCell className={`tabular-nums ${cellClass}`}>{stats.steps}</TableCell>
+                  <TableCell className={`tabular-nums ${cellClass}`}>{stats.questions}</TableCell>
                   <TableCell className={`whitespace-normal ${cellClass}`}>
                     {stats.issues.length === 0 ? (
                       <Badge variant="outline">{t("completeStatus")}</Badge>
@@ -523,7 +524,7 @@ function ServicesList({
                       <span className="text-sm text-muted-foreground">{stats.issues.join(" · ")}</span>
                     )}
                   </TableCell>
-                  <TableCell className={`sticky end-0 bg-card group-hover:bg-muted/50 ${cellClass}`}>
+                  <TableCell className={`sticky end-0 bg-card group-hover:bg-muted ${cellClass}`}>
                     <div className="flex items-center justify-end gap-1">
                       <Button
                         type="button"
@@ -543,12 +544,12 @@ function ServicesList({
                       >
                         {isCopied ? (
                           <>
-                            <Check className="size-3.5 inline-start" />
+                            <Check className="size-3.5" data-icon="inline-start" />
                             {t("liveLinkCopied")}
                           </>
                         ) : (
                           <>
-                            <Link2 className="size-3.5 inline-start" />
+                            <Link2 className="size-3.5" data-icon="inline-start" />
                             {t("copyLiveLink")}
                           </>
                         )}
@@ -983,12 +984,12 @@ function ServiceEditor({
             >
               {copiedLive ? (
                 <>
-                  <Check className="size-4 inline-start" />
+                  <Check className="size-4" data-icon="inline-start" />
                   {t("liveLinkCopied")}
                 </>
               ) : (
                 <>
-                  <Link2 className="size-4 inline-start" />
+                  <Link2 className="size-4" data-icon="inline-start" />
                   {t("copyLiveLink")}
                 </>
               )}
@@ -1120,12 +1121,12 @@ function ServiceEditor({
                 >
                   {copiedLive ? (
                     <>
-                      <Check className="size-3.5 inline-start" />
+                      <Check className="size-3.5" data-icon="inline-start" />
                       {t("liveLinkCopied")}
                     </>
                   ) : (
                     <>
-                      <Link2 className="size-3.5 inline-start" />
+                      <Link2 className="size-3.5" data-icon="inline-start" />
                       {t("copyLiveLink")}
                     </>
                   )}
@@ -1139,7 +1140,7 @@ function ServiceEditor({
                 <p className="text-xs text-muted-foreground">{t("liveLinkUnavailable")}</p>
               )}
               {liveDiffersFromDraft && liveUrl ? (
-                <p className="text-xs text-amber-600 dark:text-amber-400">
+                <p className="text-xs text-amber-800 dark:text-amber-300">
                   {t("liveLinkDiffersNotice", { url: liveUrl })}
                 </p>
               ) : null}
@@ -1221,9 +1222,6 @@ function ServiceEditor({
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => handleStageChange("steps")}>
               {t("wizardBack")}
-            </Button>
-            <Button type="button" variant="outline" onClick={() => handleStageChange("review")}>
-              {t("wizardSkipPricing")}
             </Button>
             <Button type="button" onClick={() => handleStageChange("review")}>
               {t("wizardNextReview")}
@@ -1856,11 +1854,11 @@ function ServiceOutline({
                           size="sm"
                           onClick={() => onEditQuestion(null, { serviceId, stepId: placement.stepId })}
                         >
-                          <Plus className="size-3.5 inline-start" />
+                          <Plus className="size-3.5" data-icon="inline-start" />
                           {t("createQuestion")}
                         </Button>
                         <Button type="button" size="sm" variant="outline" onClick={() => onCopy(placement.stepId)}>
-                          <Copy className="size-3.5 inline-start" />
+                          <Copy className="size-3.5" data-icon="inline-start" />
                           {t("copyExistingQuestions")}
                         </Button>
                         {questions.length >= 2 ? (
@@ -1877,7 +1875,7 @@ function ServiceOutline({
                               });
                             }}
                           >
-                            <ArrowUpDown className="size-3.5 inline-start" />
+                            <ArrowUpDown className="size-3.5" data-icon="inline-start" />
                             {t("reorderQuestions")}
                           </Button>
                         ) : null}
@@ -1954,7 +1952,7 @@ function ServiceOutline({
               {stepDupPending?.issues.map((issue, idx) => (
                 <li key={`${issue.dependentQuestionId}-${issue.targetKind}-${issue.referencedQuestionId}-${idx}`}>
                   <span className="font-medium">{copy(issue.dependentLabel, locale)}</span>{" "}
-                  ({issue.targetKind === "notice" ? t("copyDependencyKindNotice") : t("copyDependencyKindVisibility")}) →{" "}
+                  ({issue.targetKind === "notice" ? t("copyDependencyKindNotice") : t("copyDependencyKindVisibility")}) <ArrowRight className="inline size-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />{" "}
                   <span>{issue.referencedLabel ? copy(issue.referencedLabel, locale) : issue.referencedQuestionId}</span>
                 </li>
               ))}
@@ -2257,7 +2255,7 @@ function CopyQuestionDialog({
             {pendingResolution.issues.map((issue, idx) => (
               <li key={`${issue.dependentQuestionId}-${issue.targetKind}-${issue.referencedQuestionId}-${idx}`}>
                 <span className="font-medium">{copy(issue.dependentLabel, locale)}</span>{" "}
-                ({issue.targetKind === "notice" ? t("copyDependencyKindNotice") : t("copyDependencyKindVisibility")}) →{" "}
+                ({issue.targetKind === "notice" ? t("copyDependencyKindNotice") : t("copyDependencyKindVisibility")}) <ArrowRight className="inline size-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />{" "}
                 <span>{issue.referencedLabel ? copy(issue.referencedLabel, locale) : issue.referencedQuestionId}</span>
               </li>
             ))}
@@ -2337,7 +2335,7 @@ function CopyQuestionDialog({
                           <span className="truncate font-medium">
                             {srcOpt ? copy(srcOpt.label, locale) : srcVal}
                           </span>
-                          <span className="text-muted-foreground">→</span>
+                          <ArrowRight className="inline size-3.5 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
                           <Select
                             value={mappedVal}
                             onValueChange={(newTargetVal) => {
@@ -2612,17 +2610,17 @@ function CopyQuestionDialog({
                         </Badge>
                       ) : null}
                       {question.required ? (
-                        <Badge variant="secondary" className="text-[11px] font-normal py-0 text-amber-600 dark:text-amber-400">
+                        <Badge variant="secondary" className="text-[11px] font-normal py-0 text-amber-800 dark:text-amber-300">
                           {t("requiredField")}
                         </Badge>
                       ) : null}
                       {question.options && question.options.length > 0 ? (
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="text-[11px] tabular-nums text-muted-foreground">
                           {t("optionsCount", { count: question.options.length })}
                         </span>
                       ) : null}
                       {hasRules ? (
-                        <Badge variant="outline" className="text-[11px] font-normal py-0 text-emerald-600 dark:text-emerald-400">
+                        <Badge variant="outline" className="text-[11px] font-normal py-0 text-emerald-800 dark:text-emerald-300">
                           {t("hasRules")}
                         </Badge>
                       ) : null}

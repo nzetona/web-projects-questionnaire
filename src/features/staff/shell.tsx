@@ -211,11 +211,11 @@ function StaffFrame({
                   </SidebarMenuButton>
                   {newInboxCount > 0 ? (
                     <SidebarMenuBadge
-                      className="bg-transparent pe-0"
+                      className="min-w-5 rounded-full bg-primary/15 px-1.5 text-[11px] font-semibold tabular-nums text-primary"
                       title={t("inboxNew", { count: String(newInboxCount) })}
                       aria-label={t("inboxNew", { count: String(newInboxCount) })}
                     >
-                      <span className="size-2 rounded-full bg-sky-500" aria-hidden />
+                      {newInboxCount > 99 ? "99+" : newInboxCount}
                     </SidebarMenuBadge>
                   ) : null}
                 </SidebarMenuItem>
@@ -278,7 +278,7 @@ function StaffFrame({
                     </Avatar>
                     <span className="grid min-w-0 text-start leading-tight">
                       <span className="truncate font-medium">{user.name}</span>
-                      <span className="truncate text-xs text-muted-foreground">{user.email}</span>
+                      <span className="min-w-0 truncate text-xs text-muted-foreground [overflow-wrap:anywhere]" dir="ltr">{user.email}</span>
                     </span>
                   </SidebarMenuButton>
                 </DropdownMenuTrigger>
@@ -295,8 +295,8 @@ function StaffFrame({
           </SidebarMenu>
         </SidebarFooter>
       </Sidebar>
-      <SidebarInset>
-        <header className="sticky top-0 z-50 flex h-14 shrink-0 items-center gap-2 border-b bg-background/40 px-4 backdrop-blur-md md:rounded-t-xl">
+      <SidebarInset className="scroll-pt-16">
+        <header className="sticky top-0 z-50 flex h-14 shrink-0 items-center gap-2 border-b bg-background/90 px-4 backdrop-blur-md md:rounded-t-xl">
           <SidebarTrigger />
           <div className="ms-auto flex items-center gap-2">
             <ThemeToggle />

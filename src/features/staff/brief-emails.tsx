@@ -102,7 +102,7 @@ export function BriefEmailJobs({
                     {emailStatusLabel(job.status)}
                   </Badge>
                 </span>
-                <span className="text-xs text-muted-foreground">{job.recipient}</span>
+                <span className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]" dir="ltr">{job.recipient}</span>
               </div>
               {job.error ? <p className="text-xs text-muted-foreground">{job.error}</p> : null}
               {canRetry ? (

@@ -593,7 +593,7 @@ export function PricingCatalog({
                   <TableCell className={`w-[28%] ${cellClass}`}>
                     <p className="line-clamp-2 font-medium">{item.internalName}</p>
                     <p className="line-clamp-2 text-sm text-muted-foreground">{copy(item.description, locale)}</p>
-                    <Button type="button" size="sm" variant="link" className="h-auto px-0" onClick={() => setInspect(item)}>
+                    <Button type="button" size="sm" variant="link" className="h-auto px-0 tabular-nums" onClick={() => setInspect(item)}>
                       {ruleCountLabel(liveRules.length)}
                     </Button>
                   </TableCell>
@@ -618,7 +618,7 @@ export function PricingCatalog({
                       <Badge variant={item.active ? "default" : "secondary"}>{item.active ? t("active") : t("inactive")}</Badge>
                     )}
                   </TableCell>
-                  <TableCell className={`sticky end-0 bg-card group-hover:bg-muted/50 ${cellClass}`}>
+                  <TableCell className={`sticky end-0 bg-card group-hover:bg-muted ${cellClass}`}>
                     <div className="flex items-center justify-end gap-1">
                       {item.archived ? (
                         <Button size="sm" variant="outline" disabled={pending} onClick={() => void restoreItem(item)}>
@@ -965,7 +965,7 @@ function RuleScope({
           {rules.map((rule) => (
             <li key={`${rule.scope}-${rule.versionNumber ?? "current"}-${rule.ruleId}`} className="rounded-lg border p-3 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                {rule.versionNumber ? <Badge variant="outline">{t("catalogVersion", { version: rule.versionNumber })}</Badge> : null}
+                {rule.versionNumber ? <Badge variant="outline" className="tabular-nums">{t("catalogVersion", { version: rule.versionNumber })}</Badge> : null}
                 <span className="font-medium">{copy(rule.questionLabel, locale)}</span>
                 <Badge variant="outline">{copy(rule.serviceLabel, locale)}</Badge>
                 {rule.enabled ? null : <Badge variant="secondary">{t("inactive")}</Badge>}
@@ -983,8 +983,8 @@ function RuleScope({
 function PriceCell({ summary }: { summary: CatalogPriceSummary }) {
   const t = useTranslations("staff");
   if (summary.kind === "missing") return <Badge variant="destructive">{t("needsPricing")}</Badge>;
-  if (summary.kind === "fixed") return <span>{summary.amount}</span>;
-  return <span>{t("hourlySummary", { hours: summary.hours, rate: summary.rate, amount: summary.amount })}</span>;
+  if (summary.kind === "fixed") return <span className="tabular-nums">{summary.amount}</span>;
+  return <span className="tabular-nums">{t("hourlySummary", { hours: summary.hours, rate: summary.rate, amount: summary.amount })}</span>;
 }
 
 function PricePreview({ summary }: { summary: CatalogPriceSummary | null }) {

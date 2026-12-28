@@ -214,12 +214,12 @@ export function ProposalRevisions({
             <li key={revision.id} className="grid gap-2 rounded-lg border px-3 py-2 text-sm">
               <div className="flex items-center justify-between gap-3">
                 <span className="flex flex-wrap items-center gap-2">
-                  <span>
+                  <span className="tabular-nums">
                     {t("revision")} {revision.number}
                   </span>
                   <Badge variant={revision.status === "approved" ? "default" : "secondary"}>{statusLabel(revision.status)}</Badge>
                 </span>
-                <span className="text-xs text-muted-foreground">{formatDate(revision.createdAt)}</span>
+                <span className="text-xs tabular-nums text-muted-foreground">{formatDate(revision.createdAt)}</span>
               </div>
               <p className="text-xs text-muted-foreground">
                 {t("submittedBy", { name: revision.submittedByName || t("unnamed") })}
@@ -246,8 +246,11 @@ export function ProposalRevisions({
                   </a>
                 </Button>
                 {job ? (
-                  <span className="text-xs text-muted-foreground">
-                    {job.recipient} · {emailStatusLabel(job.status)}
+                  <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <span className="min-w-0 [overflow-wrap:anywhere]" dir="ltr">{job.recipient}</span>
+                    <Badge variant={job.status === "failed" || job.status === "bounced" ? "destructive" : "secondary"}>
+                      {emailStatusLabel(job.status)}
+                    </Badge>
                   </span>
                 ) : null}
                 {canSend ? (
