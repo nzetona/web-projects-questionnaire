@@ -18,6 +18,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Avoid unrelated refactoring and lengthy reports.
 - Stop with reviewable changes. Do not commit without approval.
 
+## UI/UX Standards
+
+- For all UI/frontend changes, follow [.agent/skills/ui-ux-pro-max/SKILL.md](.agent/skills/ui-ux-pro-max/SKILL.md).
+
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 
