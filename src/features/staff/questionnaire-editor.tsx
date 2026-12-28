@@ -919,6 +919,7 @@ export function QuestionnaireEditor({
           onReloadDraft={reloadDraft}
           serverSyncSeq={serverSyncSeq}
           onDetailsDirtyChange={setServiceDetailsDirty}
+          onClose={() => setFocusServiceId(null)}
           onRemovedService={(id) => {
             if (focusServiceId === id) setFocusServiceId(null);
           }}
@@ -1220,6 +1221,24 @@ function QuestionsTable({
     return map;
   }, [definition, locale]);
 
+  const placementsByQuestion = useMemo(() => {
+    const map = new Map<string, PlacementDraft[]>();
+    const take = (steps: QuestionnaireV2["sharedLayout"]["initial"], scope: string) => {
+      for (const step of steps) {
+        for (const item of step.questions) {
+          const entry: PlacementDraft = { scope, stepId: step.stepId, visibleWhen: item.visibleWhen };
+          const existing = map.get(item.questionId);
+          if (existing) existing.push(entry);
+          else map.set(item.questionId, [entry]);
+        }
+      }
+    };
+    take(definition.sharedLayout.initial, "initial");
+    take(definition.sharedLayout.terminal, "terminal");
+    for (const flow of definition.flows) take(flow.steps, flow.serviceId);
+    return map;
+  }, [definition]);
+
   const orderingReady =
     typeFilter !== "all" &&
     stepFilter !== "all" &&
@@ -1232,7 +1251,7 @@ function QuestionsTable({
   const rows = useMemo(() => {
     const source = orderingReady ? questionsInOrder(definition, typeFilter, stepFilter) : definition.questions;
     return source.filter((item) => {
-      const places = readPlacements(definition, item.id);
+      const places = placementsByQuestion.get(item.id) ?? [];
       const haystack = `${item.label.en} ${item.label.ar} ${item.id}`.toLowerCase();
       if (search.trim() && !haystack.includes(search.trim().toLowerCase())) return false;
       if (!orderingReady && typeFilter !== "all" && !places.some((place) => place.scope === typeFilter)) return false;
@@ -1247,7 +1266,7 @@ function QuestionsTable({
       if (conditionFilter === "always" && conditional) return false;
       return true;
     });
-  }, [definition, orderingReady, typeFilter, stepFilter, statusFilter, search, answerFilter, requiredFilter, conditionFilter]);
+  }, [definition, placementsByQuestion, orderingReady, typeFilter, stepFilter, statusFilter, search, answerFilter, requiredFilter, conditionFilter]);
 
   function stepTitle(stepId: string) {
     const step = definition.steps.find((item) => item.id === stepId);
@@ -1387,18 +1406,10 @@ function QuestionsTable({
           </TableHeader>
           <TableBody>
             {visible.map((item) => {
-              const places = readPlacements(definition, item.id);
+              const places = placementsByQuestion.get(item.id) ?? [];
               const shared = places.length > 0 && places.every((place) => place.scope === "initial" || place.scope === "terminal");
               const stepIds = new Set(places.map((place) => place.stepId));
               const orderIndex = orderingReady ? rows.findIndex((row) => row.id === item.id) : -1;
-              const impact = removalImpact(definition, item.id);
-              const refs = referencingQuestions(definition, item.id);
-              const bindingServices = impact.companyBindings
-                .map((sid) => {
-                  const svc = definition.services.find((s) => s.id === sid);
-                  return svc ? copy(svc.label, locale) : sid;
-                })
-                .join(", ");
               return (
                 <TableRow key={item.id} className={rowClass}>
                   <TableCell className={`w-[28%] whitespace-normal ${cellClass}`}>
@@ -1460,36 +1471,15 @@ function QuestionsTable({
                         onUp={() => onChange(moveQuestion(definition, typeFilter, stepFilter, item.id, -1))}
                         onDown={() => onChange(moveQuestion(definition, typeFilter, stepFilter, item.id, 1))}
                       />
-                      <RowMenu>
-                        <DropdownMenuItem onSelect={() => onDuplicate(item.id)}>{t("duplicateQuestion")}</DropdownMenuItem>
-                        {item.active === false ? (
-                          <DropdownMenuItem onSelect={() => onReactivate(item.id)}>
-                            {t("reactivateQuestion")}
-                          </DropdownMenuItem>
-                        ) : (
-                          <DropdownMenuItem onSelect={() => onDeactivate(item.id)}>
-                            {t("deactivateQuestion")}
-                          </DropdownMenuItem>
-                        )}
-                        {impact.blockedReason ? (
-                          <DropdownMenuLabel className="max-w-60 whitespace-normal font-normal">
-                            {impact.blockedReason === "company_binding"
-                              ? t("blockedQuestionCompanyBinding", { services: bindingServices || "—" })
-                              : t("protectedQuestion")}
-                          </DropdownMenuLabel>
-                        ) : null}
-                        {refs.length > 0 ? (
-                          <DropdownMenuLabel className="max-w-60 whitespace-normal font-normal">
-                            {t("deleteQuestionReferences")} {refs.map((question) => copy(question.label, locale)).join(", ")}
-                          </DropdownMenuLabel>
-                        ) : null}
-                        <DropdownMenuItem
-                          variant="destructive"
-                          onSelect={() => onDelete(item.id)}
-                        >
-                          {t("removeFromDraft")}
-                        </DropdownMenuItem>
-                      </RowMenu>
+                      <QuestionRowMenu
+                        definition={definition}
+                        item={item}
+                        locale={locale}
+                        onDuplicate={onDuplicate}
+                        onDeactivate={onDeactivate}
+                        onReactivate={onReactivate}
+                        onDelete={onDelete}
+                      />
                     </div>
                   </TableCell>
                 </TableRow>
@@ -1502,6 +1492,80 @@ function QuestionsTable({
   );
 }
 
+
+function QuestionRowMenu({
+  definition,
+  item,
+  locale,
+  onDuplicate,
+  onDeactivate,
+  onReactivate,
+  onDelete,
+}: {
+  definition: QuestionnaireV2;
+  item: QuestionDefinition;
+  locale: "en" | "ar";
+  onDuplicate: (id: string) => void;
+  onDeactivate: (id: string) => void;
+  onReactivate: (id: string) => void;
+  onDelete: (id: string) => void;
+}) {
+  const t = useTranslations("staff");
+  const [open, setOpen] = useState(false);
+
+  const menuInfo = useMemo(() => {
+    if (!open) return null;
+    const impact = removalImpact(definition, item.id);
+    const refs = referencingQuestions(definition, item.id);
+    const bindingServices = impact.companyBindings
+      .map((sid) => {
+        const svc = definition.services.find((s) => s.id === sid);
+        return svc ? copy(svc.label, locale) : sid;
+      })
+      .join(", ");
+    return { impact, refs, bindingServices };
+  }, [open, definition, item.id, locale]);
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" size="icon-sm" variant="ghost" aria-label={t("rowActions")}>
+          <MoreHorizontal />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuItem onSelect={() => onDuplicate(item.id)}>{t("duplicateQuestion")}</DropdownMenuItem>
+        {item.active === false ? (
+          <DropdownMenuItem onSelect={() => onReactivate(item.id)}>
+            {t("reactivateQuestion")}
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem onSelect={() => onDeactivate(item.id)}>
+            {t("deactivateQuestion")}
+          </DropdownMenuItem>
+        )}
+        {menuInfo?.impact.blockedReason ? (
+          <DropdownMenuLabel className="max-w-60 whitespace-normal font-normal">
+            {menuInfo.impact.blockedReason === "company_binding"
+              ? t("blockedQuestionCompanyBinding", { services: menuInfo.bindingServices || "—" })
+              : t("protectedQuestion")}
+          </DropdownMenuLabel>
+        ) : null}
+        {menuInfo && menuInfo.refs.length > 0 ? (
+          <DropdownMenuLabel className="max-w-60 whitespace-normal font-normal">
+            {t("deleteQuestionReferences")} {menuInfo.refs.map((question) => copy(question.label, locale)).join(", ")}
+          </DropdownMenuLabel>
+        ) : null}
+        <DropdownMenuItem
+          variant="destructive"
+          onSelect={() => onDelete(item.id)}
+        >
+          {t("removeFromDraft")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 function HistoryTable({
   versions,

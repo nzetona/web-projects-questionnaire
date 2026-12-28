@@ -61,7 +61,6 @@ import {
   cloneService,
   findDependencyOrderViolation,
   findVisibilityConditionIssues,
-  projectToRuntime,
   questionDependencies,
   type QuestionnaireV2,
   type QuestionDefinition,
@@ -224,6 +223,7 @@ export function ServiceWorkspace({
   onReloadDraft,
   serverSyncSeq,
   onDetailsDirtyChange,
+  onClose,
   onRemovedService,
   slugRecords,
   publishedLinks,
@@ -246,6 +246,7 @@ export function ServiceWorkspace({
   onReloadDraft?: () => Promise<void>;
   serverSyncSeq?: number;
   onDetailsDirtyChange?: (dirty: boolean) => void;
+  onClose?: () => void;
   onRemovedService?: (serviceId: string) => void;
   slugRecords: ServiceSlugRecord[];
   publishedLinks: PublishedLinksSummary | null;
@@ -281,11 +282,13 @@ export function ServiceWorkspace({
   }, [onEditingChange, onDetailsDirtyChange]);
 
   const [prevInitialId, setPrevInitialId] = useState(initialServiceId);
-  if (initialServiceId && initialServiceId !== prevInitialId) {
+  if (initialServiceId !== prevInitialId) {
     setPrevInitialId(initialServiceId);
-    setServiceId(initialServiceId);
-    setCreating(false);
-    setStage("details");
+    if (initialServiceId) {
+      setServiceId(initialServiceId);
+      setCreating(false);
+      setStage("details");
+    }
   }
 
   function startCreate() {
@@ -305,6 +308,7 @@ export function ServiceWorkspace({
     setServiceId(null);
     setStage("details");
     onDetailsDirtyChange?.(false);
+    onClose?.();
   }
 
   if (creating || editing) {
@@ -714,9 +718,22 @@ function ServiceEditor({
   const [copyOpen, setCopyOpen] = useState<{ stepId: string } | null>(null);
   const [copiedLive, setCopiedLive] = useState(false);
 
+  const serviceKey = service
+    ? JSON.stringify([
+        service.id,
+        service.label.en,
+        service.label.ar,
+        service.description.en,
+        service.description.ar,
+        service.slug ?? "",
+        service.active,
+      ])
+    : null;
   const [syncedSeq, setSyncedSeq] = useState(syncSeq ?? 0);
-  if ((syncSeq ?? 0) !== syncedSeq) {
+  const [syncedServiceKey, setSyncedServiceKey] = useState(serviceKey);
+  if ((syncSeq ?? 0) !== syncedSeq || serviceKey !== syncedServiceKey) {
     setSyncedSeq(syncSeq ?? 0);
+    setSyncedServiceKey(serviceKey);
     setLabel(service?.label ?? { en: "", ar: "" });
     setDescription(service?.description ?? { en: "", ar: "" });
     setSlug(service?.slug ?? "");
@@ -2693,8 +2710,6 @@ function ServiceReview({
         </Button>
       </div>
       <p className="text-sm text-muted-foreground">{t("reviewPublishWhole")}</p>
-      {/* Keep runtime projection reachable for review tooling without rendering the full form here. */}
-      <span className="sr-only">{projectToRuntime(definition).id}</span>
     </div>
   );
 }

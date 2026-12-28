@@ -3,8 +3,8 @@
 import { useEffect, type ReactNode } from "react";
 import { NextIntlClientProvider } from "next-intl";
 import { DirectionProvider } from "@/components/ui/direction";
-import ar from "@/messages/ar.json";
-import en from "@/messages/en.json";
+import ar from "@/messages/form/ar.json";
+import en from "@/messages/form/en.json";
 import type { Locale } from "./types";
 
 const messages = { en, ar };
