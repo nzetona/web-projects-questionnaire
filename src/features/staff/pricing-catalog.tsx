@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { MoreHorizontal } from "lucide-react";
@@ -15,11 +15,14 @@ import { catalogPriceSummary, type CatalogPriceSummary, type CatalogRuleReferenc
 import { formatAed } from "@/features/estimates/money";
 import type { CatalogSnapshot } from "@/features/estimates/suggest";
 import type { Localized } from "@/features/questionnaire/types";
+import { useConfirmDialog } from "@/features/staff/confirm-dialog";
 import { OptionSelect } from "@/features/staff/option-select";
 import { RecordTable, pageSlice } from "@/features/staff/questionnaire-table";
 
 type Draft = CatalogSnapshot;
 type Section = "details" | "pricing" | "settings";
+const sections: Section[] = ["details", "pricing", "settings"];
+type CatalogFieldError = "internalName" | "descriptionEn" | "descriptionAr" | "hourlyRateOverride";
 
 const rowClass = "group h-14";
 const cellClass = "py-2 whitespace-normal";
@@ -66,7 +69,21 @@ function itemBody(input: Draft) {
   };
 }
 
-function Field({ label, required, hint, children }: { label: string; required?: boolean; hint?: string; children: ReactNode }) {
+function Field({
+  label,
+  required,
+  hint,
+  error,
+  errorId,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  hint?: string;
+  error?: string;
+  errorId?: string;
+  children: ReactNode;
+}) {
   return (
     <label className="grid gap-1.5">
       <span className="text-sm font-medium">
@@ -74,6 +91,11 @@ function Field({ label, required, hint, children }: { label: string; required?: 
         {required ? <span className="text-destructive"> *</span> : null}
       </span>
       {children}
+      {error ? (
+        <span id={errorId} className="text-xs text-destructive" role="alert">
+          {error}
+        </span>
+      ) : null}
       {hint ? <span className="text-sm text-muted-foreground">{hint}</span> : null}
     </label>
   );
@@ -106,6 +128,10 @@ export function PricingCatalog({
 }) {
   const t = useTranslations("staff");
   const locale = useLocale() === "ar" ? "ar" : "en";
+  const isRtl = locale === "ar";
+  const idPrefix = useId();
+  const tabRefs = useRef<Partial<Record<Section, HTMLButtonElement | null>>>({});
+  const { ask, confirm } = useConfirmDialog();
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("default");
@@ -113,6 +139,7 @@ export function PricingCatalog({
   const [pageSize, setPageSize] = useState(10);
   const [rate, setRate] = useState(hourlyRate ?? "");
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [initialDraftSnapshot, setInitialDraftSnapshot] = useState<string | null>(null);
   const [section, setSection] = useState<Section>("details");
   const [inspect, setInspect] = useState<CatalogSnapshot | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<CatalogSnapshot | null>(null);
@@ -124,9 +151,90 @@ export function PricingCatalog({
     estimateCount?: number;
     error?: string;
   }>({ loading: false });
-  const [pending, setPending] = useState(false);
+  const [savingRate, setSavingRate] = useState(false);
+  const [savingItem, setSavingItem] = useState(false);
+  const [archivingId, setArchivingId] = useState<string | null>(null);
+  const [pendingItems, setPendingItems] = useState<Record<string, true>>({});
+
+  function markItemPending(id: string, active: boolean) {
+    setPendingItems((current) => {
+      if (active) return { ...current, [id]: true };
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }
   const [notice, setNotice] = useState("");
+  const [noticeIsError, setNoticeIsError] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<CatalogFieldError, string>>>({});
   const [rateNotice, setRateNotice] = useState("");
+  const [rateError, setRateError] = useState(false);
+
+  const isDraftDirty =
+    draft !== null &&
+    initialDraftSnapshot !== null &&
+    JSON.stringify(draft) !== initialDraftSnapshot;
+
+  const rateErrorId = `${idPrefix}-rate-error`;
+  const errorIdFor = (field: CatalogFieldError) => `${idPrefix}-${field}-error`;
+
+  function handleTabKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    const currentIndex = sections.indexOf(section);
+    let nextIndex = -1;
+    if (event.key === "ArrowRight") {
+      nextIndex = isRtl
+        ? (currentIndex - 1 + sections.length) % sections.length
+        : (currentIndex + 1) % sections.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = isRtl
+        ? (currentIndex + 1) % sections.length
+        : (currentIndex - 1 + sections.length) % sections.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = sections.length - 1;
+    } else {
+      return;
+    }
+    event.preventDefault();
+    const nextSection = sections[nextIndex];
+    if (!nextSection) return;
+    setSection(nextSection);
+    tabRefs.current[nextSection]?.focus();
+  }
+
+  function clearFieldError(field: CatalogFieldError) {
+    setFieldErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+  }
+
+  function closeDraft() {
+    setDraft(null);
+    setInitialDraftSnapshot(null);
+    setNotice("");
+    setNoticeIsError(false);
+    setFieldErrors({});
+  }
+
+  function requestCloseDraft() {
+    if (savingItem) return;
+    if (!isDraftDirty) {
+      closeDraft();
+      return;
+    }
+    ask({
+      title: t("discardTitle"),
+      message: t("unsavedWarning"),
+      confirmLabel: t("discardAction"),
+      cancelLabel: t("keepEditing"),
+      destructive: true,
+      onConfirm: closeDraft,
+    });
+  }
 
   const rulesByItem = useMemo(() => {
     const grouped = new Map<string, CatalogRuleReference[]>();
@@ -162,80 +270,139 @@ export function PricingCatalog({
   }
 
   function openCreate() {
+    const next = blank();
     setSection("details");
     setNotice("");
-    setDraft(blank());
+    setNoticeIsError(false);
+    setFieldErrors({});
+    setDraft(next);
+    setInitialDraftSnapshot(JSON.stringify(next));
   }
 
   function openEdit(item: CatalogSnapshot) {
     setSection("details");
     setNotice("");
+    setNoticeIsError(false);
+    setFieldErrors({});
     setDraft(item);
+    setInitialDraftSnapshot(JSON.stringify(item));
   }
 
   async function saveRate() {
-    setPending(true);
+    setSavingRate(true);
     setRateNotice("");
-    const response = await fetch("/api/staff/pricing/settings", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ hourlyRate: rate }),
-    });
-    setPending(false);
-    if (!response.ok) {
-      setRateNotice(t("saveFailed"));
-      return;
+    setRateError(false);
+    try {
+      const response = await fetch("/api/staff/pricing/settings", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ hourlyRate: rate }),
+      });
+      if (!response.ok) {
+        setRateError(true);
+        setRateNotice(t("saveFailed"));
+        return;
+      }
+      const body = (await response.json()) as { hourlyRate: string | null };
+      setRate(body.hourlyRate ?? "");
+      setRateNotice(t("rateSaved"));
+      router.refresh();
+    } catch {
+      setRateError(true);
+      setRateNotice(t("networkError"));
+    } finally {
+      setSavingRate(false);
     }
-    const body = (await response.json()) as { hourlyRate: string | null };
-    setRate(body.hourlyRate ?? "");
-    setRateNotice(t("rateSaved"));
-    router.refresh();
   }
 
   async function saveItem() {
     if (!draft) return;
-    if (!draft.internalName.trim() || !draft.description.en.trim() || !draft.description.ar.trim()) {
+    const nextErrors: Partial<Record<CatalogFieldError, string>> = {};
+    if (!draft.internalName.trim()) nextErrors.internalName = t("catalogRequired");
+    if (!draft.description.en.trim()) nextErrors.descriptionEn = t("catalogRequired");
+    if (!draft.description.ar.trim()) nextErrors.descriptionAr = t("catalogRequired");
+    if (nextErrors.internalName || nextErrors.descriptionEn || nextErrors.descriptionAr) {
+      setFieldErrors(nextErrors);
       setSection("details");
+      setNoticeIsError(true);
       setNotice(t("catalogRequired"));
       return;
     }
     if (draft.pricingMethod === "hourly" && draft.hourlyRateOverride !== null && !draft.hourlyRateOverride.trim()) {
+      setFieldErrors({ hourlyRateOverride: t("catalogCustomRateRequired") });
       setSection("pricing");
+      setNoticeIsError(true);
       setNotice(t("catalogCustomRateRequired"));
       return;
     }
-    setPending(true);
+    setSavingItem(true);
     setNotice("");
-    const response = await fetch(draft.id ? `/api/staff/pricing/${draft.id}` : "/api/staff/pricing", {
-      method: draft.id ? "PATCH" : "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(itemBody(draft)),
-    });
-    setPending(false);
-    if (!response.ok) {
-      setNotice(t("saveFailed"));
-      return;
+    setNoticeIsError(false);
+    setFieldErrors({});
+    try {
+      const response = await fetch(draft.id ? `/api/staff/pricing/${draft.id}` : "/api/staff/pricing", {
+        method: draft.id ? "PATCH" : "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(itemBody(draft)),
+      });
+      if (!response.ok) {
+        setNoticeIsError(true);
+        setNotice(t("saveFailed"));
+        return;
+      }
+      setDraft(null);
+      setInitialDraftSnapshot(null);
+      router.refresh();
+    } catch {
+      setNoticeIsError(true);
+      setNotice(t("networkError"));
+    } finally {
+      setSavingItem(false);
     }
-    setDraft(null);
-    router.refresh();
   }
 
   async function duplicate(id: string) {
-    setPending(true);
-    await fetch(`/api/staff/pricing/${id}/duplicate`, { method: "POST" });
-    setPending(false);
-    router.refresh();
+    markItemPending(id, true);
+    setNotice("");
+    setNoticeIsError(false);
+    try {
+      const response = await fetch(`/api/staff/pricing/${id}/duplicate`, { method: "POST" });
+      if (!response.ok) {
+        setNoticeIsError(true);
+        setNotice(t("saveFailed"));
+        return;
+      }
+      router.refresh();
+    } catch {
+      setNoticeIsError(true);
+      setNotice(t("networkError"));
+    } finally {
+      markItemPending(id, false);
+    }
   }
 
   async function setActive(item: CatalogSnapshot, active: boolean) {
-    setPending(true);
-    await fetch(`/api/staff/pricing/${item.id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(itemBody({ ...item, active })),
-    });
-    setPending(false);
-    router.refresh();
+    markItemPending(item.id, true);
+    setNotice("");
+    setNoticeIsError(false);
+    try {
+      const response = await fetch(`/api/staff/pricing/${item.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(itemBody({ ...item, active })),
+      });
+      if (!response.ok) {
+        setNoticeIsError(true);
+        setNotice(t("saveFailed"));
+        return;
+      }
+      router.refresh();
+    } catch {
+      setNoticeIsError(true);
+      setNotice(t("networkError"));
+    } finally {
+      markItemPending(item.id, false);
+    }
   }
 
   async function openArchive(item: CatalogSnapshot) {
@@ -262,14 +429,14 @@ export function PricingCatalog({
 
   async function confirmArchive() {
     if (!archiveTarget) return;
-    setPending(true);
+    const targetId = archiveTarget.id;
+    setArchivingId(targetId);
     try {
-      const res = await fetch(`/api/staff/pricing/${archiveTarget.id}/archive`, {
+      const res = await fetch(`/api/staff/pricing/${targetId}/archive`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ expectedRevision: archiveTarget.revision }),
       });
-      setPending(false);
       if (!res.ok) {
         const data = await res.json().catch(() => null);
         if (data?.reason === "stale_revision") {
@@ -290,26 +457,29 @@ export function PricingCatalog({
         return;
       }
       setArchiveTarget(null);
+      setNoticeIsError(false);
       setNotice(t("archiveCatalogSuccess"));
       router.refresh();
     } catch {
-      setPending(false);
-      setArchiveImpact((curr) => ({ ...curr, error: t("saveFailed") }));
+      setArchiveImpact((curr) => ({ ...curr, error: t("networkError") }));
+    } finally {
+      setArchivingId(null);
     }
   }
 
   async function restoreItem(item: CatalogSnapshot) {
-    setPending(true);
+    markItemPending(item.id, true);
     setNotice("");
+    setNoticeIsError(false);
     try {
       const res = await fetch(`/api/staff/pricing/${item.id}/restore`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ expectedRevision: item.revision }),
       });
-      setPending(false);
       if (!res.ok) {
         const data = await res.json().catch(() => null);
+        setNoticeIsError(true);
         if (data?.reason === "stale_revision") {
           setNotice(t("staleRevisionError"));
         } else {
@@ -317,11 +487,14 @@ export function PricingCatalog({
         }
         return;
       }
+      setNoticeIsError(false);
       setNotice(t("restoreCatalogSuccess"));
       router.refresh();
     } catch {
-      setPending(false);
-      setNotice(t("saveFailed"));
+      setNoticeIsError(true);
+      setNotice(t("networkError"));
+    } finally {
+      markItemPending(item.id, false);
     }
   }
 
@@ -342,18 +515,34 @@ export function PricingCatalog({
           <Input
             className="w-28"
             aria-label={t("defaultHourlyRate")}
+            aria-invalid={rateError || undefined}
+            aria-describedby={rateError && rateNotice ? rateErrorId : undefined}
             value={rate}
             inputMode="decimal"
             onChange={(event) => {
               setRate(event.target.value);
               setRateNotice("");
+              setRateError(false);
             }}
           />
-          <Button onClick={saveRate} disabled={pending}>{t("save")}</Button>
+          <Button onClick={saveRate} disabled={savingRate} aria-busy={savingRate || undefined}>{t("save")}</Button>
         </div>
-        {rateNotice ? <p className="mt-2 text-sm" role="status">{rateNotice}</p> : null}
+        {rateNotice ? (
+          <p
+            id={rateError ? rateErrorId : undefined}
+            className={rateError ? "mt-2 text-sm text-destructive" : "mt-2 text-sm"}
+            role={rateError ? "alert" : "status"}
+          >
+            {rateNotice}
+          </p>
+        ) : null}
         {!hourlyRate ? <p className="mt-2 text-sm text-muted-foreground">{t("rateMissing")}</p> : null}
       </div>
+      {notice && !draft ? (
+        <p className={noticeIsError ? "text-sm text-destructive" : "text-sm text-muted-foreground"} role={noticeIsError ? "alert" : "status"}>
+          {notice}
+        </p>
+      ) : null}
       <div className="flex justify-end">
         <Button onClick={openCreate}>{t("addCatalogItem")}</Button>
       </div>
@@ -417,7 +606,7 @@ export function PricingCatalog({
                   <TableCell className={`w-[28%] ${cellClass}`}>
                     <p className="line-clamp-2 font-medium">{item.internalName}</p>
                     <p className="line-clamp-2 text-sm text-muted-foreground">{copy(item.description, locale)}</p>
-                    <Button type="button" size="sm" variant="link" className="h-auto px-0" onClick={() => setInspect(item)}>
+                    <Button type="button" size="sm" variant="link" className="h-auto px-0 tabular-nums" onClick={() => setInspect(item)}>
                       {ruleCountLabel(liveRules.length)}
                     </Button>
                   </TableCell>
@@ -442,22 +631,28 @@ export function PricingCatalog({
                       <Badge variant={item.active ? "default" : "secondary"}>{item.active ? t("active") : t("inactive")}</Badge>
                     )}
                   </TableCell>
-                  <TableCell className={`sticky end-0 bg-card group-hover:bg-muted/50 ${cellClass}`}>
+                  <TableCell className={`sticky end-0 bg-card group-hover:bg-muted ${cellClass}`}>
                     <div className="flex items-center justify-end gap-1">
                       {item.archived ? (
-                        <Button size="sm" variant="outline" disabled={pending} onClick={() => void restoreItem(item)}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={Boolean(pendingItems[item.id])}
+                          aria-busy={Boolean(pendingItems[item.id]) || undefined}
+                          onClick={() => void restoreItem(item)}
+                        >
                           {t("restoreItem")}
                         </Button>
                       ) : (
                         <>
                           <Button size="sm" variant="outline" onClick={() => openEdit(item)}>{t("edit")}</Button>
                           <RowMenu>
-                            <DropdownMenuItem disabled={pending} onSelect={() => duplicate(item.id)}>{t("duplicate")}</DropdownMenuItem>
-                            <DropdownMenuItem disabled={pending} onSelect={() => setActive(item, !item.active)}>
+                            <DropdownMenuItem disabled={Boolean(pendingItems[item.id])} onSelect={() => duplicate(item.id)}>{t("duplicate")}</DropdownMenuItem>
+                            <DropdownMenuItem disabled={Boolean(pendingItems[item.id])} onSelect={() => setActive(item, !item.active)}>
                               {item.active ? t("deactivate") : t("activate")}
                             </DropdownMenuItem>
                             {!item.active ? (
-                              <DropdownMenuItem disabled={pending} onSelect={() => void openArchive(item)}>
+                              <DropdownMenuItem disabled={Boolean(pendingItems[item.id]) || archivingId === item.id} onSelect={() => void openArchive(item)}>
                                 {t("archiveItem")}
                               </DropdownMenuItem>
                             ) : null}
@@ -473,32 +668,92 @@ export function PricingCatalog({
         </Table>
         {filtered.length === 0 ? <p className="px-3 py-6 text-sm text-muted-foreground">{t("catalogEmpty")}</p> : null}
       </RecordTable>
-      <Dialog open={draft !== null} onOpenChange={(open) => { if (!open) { setDraft(null); setNotice(""); } }}>
-        <DialogContent className="sm:max-w-xl" persistent>
+      <Dialog open={draft !== null} onOpenChange={(open) => { if (!open) requestCloseDraft(); }}>
+        <DialogContent className="sm:max-w-xl" persistent onEscapeKeyDown={() => requestCloseDraft()}>
           <DialogHeader>
             <DialogTitle>{draft?.id ? t("editCatalogItem") : t("addCatalogItem")}</DialogTitle>
             {draft?.id ? <p className="text-sm text-muted-foreground" dir="ltr">{t("catalogIdentity", { id: draft.id, revision: draft.revision })}</p> : null}
           </DialogHeader>
           {draft ? (
             <>
-              <div className="flex flex-wrap gap-1" role="tablist">
-                {(["details", "pricing", "settings"] as const).map((tab) => (
-                  <Button key={tab} type="button" size="sm" variant={section === tab ? "default" : "outline"} role="tab" aria-selected={section === tab} onClick={() => setSection(tab)}>
+              <div className="flex flex-wrap gap-1" role="tablist" onKeyDown={handleTabKeyDown}>
+                {sections.map((tab) => (
+                  <Button
+                    key={tab}
+                    ref={(el) => { tabRefs.current[tab] = el; }}
+                    id={`${idPrefix}-tab-${tab}`}
+                    type="button"
+                    size="sm"
+                    variant={section === tab ? "default" : "outline"}
+                    role="tab"
+                    aria-selected={section === tab}
+                    aria-controls={`${idPrefix}-panel-${tab}`}
+                    tabIndex={section === tab ? 0 : -1}
+                    onClick={() => setSection(tab)}
+                  >
                     {t(tab === "details" ? "detailsTab" : tab === "pricing" ? "pricingTab" : "settingsTab")}
                   </Button>
                 ))}
               </div>
-              <div className="grid max-h-[50vh] gap-3 overflow-y-auto pe-1">
+              <div
+                role="tabpanel"
+                id={`${idPrefix}-panel-${section}`}
+                aria-labelledby={`${idPrefix}-tab-${section}`}
+                className="grid max-h-[50vh] gap-3 overflow-y-auto pe-1"
+              >
                 {section === "details" ? (
                   <>
-                    <Field label={t("internalName")} required>
-                      <Input value={draft.internalName} onChange={(event) => setDraft({ ...draft, internalName: event.target.value })} />
+                    <Field
+                      label={t("internalName")}
+                      required
+                      error={fieldErrors.internalName}
+                      errorId={errorIdFor("internalName")}
+                    >
+                      <Input
+                        value={draft.internalName}
+                        aria-invalid={Boolean(fieldErrors.internalName) || undefined}
+                        aria-describedby={fieldErrors.internalName ? errorIdFor("internalName") : undefined}
+                        onChange={(event) => {
+                          setDraft({ ...draft, internalName: event.target.value });
+                          clearFieldError("internalName");
+                        }}
+                      />
                     </Field>
-                    <Field label={t("descriptionEnglish")} required>
-                      <Textarea dir="ltr" rows={3} value={draft.description.en} onChange={(event) => setDraft({ ...draft, description: { ...draft.description, en: event.target.value } })} />
+                    <Field
+                      label={t("descriptionEnglish")}
+                      required
+                      error={fieldErrors.descriptionEn}
+                      errorId={errorIdFor("descriptionEn")}
+                    >
+                      <Textarea
+                        dir="ltr"
+                        rows={3}
+                        value={draft.description.en}
+                        aria-invalid={Boolean(fieldErrors.descriptionEn) || undefined}
+                        aria-describedby={fieldErrors.descriptionEn ? errorIdFor("descriptionEn") : undefined}
+                        onChange={(event) => {
+                          setDraft({ ...draft, description: { ...draft.description, en: event.target.value } });
+                          clearFieldError("descriptionEn");
+                        }}
+                      />
                     </Field>
-                    <Field label={t("descriptionArabic")} required>
-                      <Textarea dir="rtl" rows={3} value={draft.description.ar} onChange={(event) => setDraft({ ...draft, description: { ...draft.description, ar: event.target.value } })} />
+                    <Field
+                      label={t("descriptionArabic")}
+                      required
+                      error={fieldErrors.descriptionAr}
+                      errorId={errorIdFor("descriptionAr")}
+                    >
+                      <Textarea
+                        dir="rtl"
+                        rows={3}
+                        value={draft.description.ar}
+                        aria-invalid={Boolean(fieldErrors.descriptionAr) || undefined}
+                        aria-describedby={fieldErrors.descriptionAr ? errorIdFor("descriptionAr") : undefined}
+                        onChange={(event) => {
+                          setDraft({ ...draft, description: { ...draft.description, ar: event.target.value } });
+                          clearFieldError("descriptionAr");
+                        }}
+                      />
                     </Field>
                     <p className="text-sm text-muted-foreground">{t("catalogNotConnected")}</p>
                   </>
@@ -509,7 +764,10 @@ export function PricingCatalog({
                       <OptionSelect
                         label={t("pricingMethod")}
                         value={draft.pricingMethod}
-                        onValueChange={(value) => setDraft({ ...draft, pricingMethod: value as Draft["pricingMethod"], hourlyRateOverride: null })}
+                        onValueChange={(value) => {
+                          setDraft({ ...draft, pricingMethod: value as Draft["pricingMethod"], hourlyRateOverride: null });
+                          clearFieldError("hourlyRateOverride");
+                        }}
                         options={[
                           { value: "fixed", label: t("pricingFixed") },
                           { value: "hourly", label: t("pricingHourly") },
@@ -526,15 +784,31 @@ export function PricingCatalog({
                             type="checkbox"
                             className="size-4"
                             checked={draft.hourlyRateOverride === null}
-                            onChange={(event) => setDraft({ ...draft, hourlyRateOverride: event.target.checked ? null : "" })}
+                            onChange={(event) => {
+                              setDraft({ ...draft, hourlyRateOverride: event.target.checked ? null : "" });
+                              clearFieldError("hourlyRateOverride");
+                            }}
                           />
                           {t("useDefaultRate")}
                         </label>
                         {draft.hourlyRateOverride === null ? (
                           <p className="text-sm text-muted-foreground">{hourlyRate ? t("currentDefaultRate", { rate: formatAed(hourlyRate) }) : t("rateMissing")}</p>
                         ) : (
-                          <Field label={t("customHourlyRate")}>
-                            <Input value={draft.hourlyRateOverride} inputMode="decimal" onChange={(event) => setDraft({ ...draft, hourlyRateOverride: event.target.value })} />
+                          <Field
+                            label={t("customHourlyRate")}
+                            error={fieldErrors.hourlyRateOverride}
+                            errorId={errorIdFor("hourlyRateOverride")}
+                          >
+                            <Input
+                              value={draft.hourlyRateOverride}
+                              inputMode="decimal"
+                              aria-invalid={Boolean(fieldErrors.hourlyRateOverride) || undefined}
+                              aria-describedby={fieldErrors.hourlyRateOverride ? errorIdFor("hourlyRateOverride") : undefined}
+                              onChange={(event) => {
+                                setDraft({ ...draft, hourlyRateOverride: event.target.value });
+                                clearFieldError("hourlyRateOverride");
+                              }}
+                            />
                           </Field>
                         )}
                       </>
@@ -588,18 +862,22 @@ export function PricingCatalog({
               </div>
             </>
           ) : null}
-          {notice ? <p className="text-sm text-destructive" role="status">{notice}</p> : null}
+          {notice ? (
+            <p className={noticeIsError ? "text-sm text-destructive" : "text-sm text-muted-foreground"} role={noticeIsError ? "alert" : "status"}>
+              {notice}
+            </p>
+          ) : null}
           <DialogFooter className="gap-2 sm:justify-between">
             <div />
             <div className="flex gap-2">
-              <Button variant="outline" onClick={() => { setDraft(null); setNotice(""); }}>{t("cancel")}</Button>
-              <Button onClick={saveItem} disabled={pending || !draft}>{draft?.id ? t("saveChanges") : t("addCatalogItem")}</Button>
+              <Button variant="outline" disabled={savingItem} onClick={requestCloseDraft}>{t("cancel")}</Button>
+              <Button onClick={saveItem} disabled={savingItem || !draft} aria-busy={savingItem || undefined}>{draft?.id ? t("saveChanges") : t("addCatalogItem")}</Button>
             </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <Dialog open={archiveTarget !== null} onOpenChange={(open) => { if (!open) setArchiveTarget(null); }}>
-        <DialogContent className="sm:max-w-lg" persistent>
+      <Dialog open={archiveTarget !== null} onOpenChange={(open) => { if (!open && !archivingId) setArchiveTarget(null); }}>
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{t("archiveDialogTitle")}</DialogTitle>
             {archiveTarget ? (
@@ -649,13 +927,14 @@ export function PricingCatalog({
             )}
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={pending} onClick={() => setArchiveTarget(null)}>
+            <Button type="button" variant="outline" disabled={archivingId !== null} onClick={() => setArchiveTarget(null)}>
               {t("cancel")}
             </Button>
             <Button
               type="button"
               variant="destructive"
-              disabled={pending || archiveImpact.loading || !archiveImpact.canArchive}
+              disabled={archivingId !== null || archiveImpact.loading || !archiveImpact.canArchive}
+              aria-busy={archivingId !== null || undefined}
               onClick={() => void confirmArchive()}
             >
               {t("confirmArchive")}
@@ -664,7 +943,7 @@ export function PricingCatalog({
         </DialogContent>
       </Dialog>
       <Dialog open={inspect !== null} onOpenChange={(open) => !open && setInspect(null)}>
-        <DialogContent className="sm:max-w-xl" persistent>
+        <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>{t("catalogRulesTitle", { name: inspect?.internalName ?? "" })}</DialogTitle>
           </DialogHeader>
@@ -679,6 +958,7 @@ export function PricingCatalog({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {confirm}
     </div>
   );
 }
@@ -705,7 +985,7 @@ function RuleScope({
           {rules.map((rule) => (
             <li key={`${rule.scope}-${rule.versionNumber ?? "current"}-${rule.ruleId}`} className="rounded-lg border p-3 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                {rule.versionNumber ? <Badge variant="outline">{t("catalogVersion", { version: rule.versionNumber })}</Badge> : null}
+                {rule.versionNumber ? <Badge variant="outline" className="tabular-nums">{t("catalogVersion", { version: rule.versionNumber })}</Badge> : null}
                 <span className="font-medium">{copy(rule.questionLabel, locale)}</span>
                 <Badge variant="outline">{copy(rule.serviceLabel, locale)}</Badge>
                 {rule.enabled ? null : <Badge variant="secondary">{t("inactive")}</Badge>}
@@ -723,8 +1003,8 @@ function RuleScope({
 function PriceCell({ summary }: { summary: CatalogPriceSummary }) {
   const t = useTranslations("staff");
   if (summary.kind === "missing") return <Badge variant="destructive">{t("needsPricing")}</Badge>;
-  if (summary.kind === "fixed") return <span>{summary.amount}</span>;
-  return <span>{t("hourlySummary", { hours: summary.hours, rate: summary.rate, amount: summary.amount })}</span>;
+  if (summary.kind === "fixed") return <span className="tabular-nums">{summary.amount}</span>;
+  return <span className="tabular-nums">{t("hourlySummary", { hours: summary.hours, rate: summary.rate, amount: summary.amount })}</span>;
 }
 
 function PricePreview({ summary }: { summary: CatalogPriceSummary | null }) {

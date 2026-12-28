@@ -106,6 +106,7 @@ function StaffFrame({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, setPending] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
   const urlQuery = searchParams.get("q") ?? "";
   const [prevUrlQuery, setPrevUrlQuery] = useState(urlQuery);
   const [query, setQuery] = useState(urlQuery);
@@ -150,24 +151,30 @@ function StaffFrame({
     };
   }, []);
 
-  useEffect(() => {
-    const current = searchParams.get("q") ?? "";
-    const handle = window.setTimeout(() => {
-      if (query === current) return;
-      const next = new URLSearchParams(searchParams.toString());
-      if (query.trim()) next.set("q", query.trim());
-      else next.delete("q");
-      const text = next.toString();
-      router.replace(text ? `/staff?${text}` : "/staff");
-    }, 300);
-    return () => window.clearTimeout(handle);
-  }, [query, router, searchParams]);
+  function submitSearch() {
+    const next = new URLSearchParams(searchParams.toString());
+    if (query.trim()) next.set("q", query.trim());
+    else next.delete("q");
+    const text = next.toString();
+    router.push(text ? `/staff?${text}` : "/staff");
+  }
 
   async function signOut() {
     setPending(true);
-    await authClient.signOut();
-    router.push("/sign-in");
-    router.refresh();
+    setSignOutError("");
+    try {
+      const result = await authClient.signOut();
+      if (result && typeof result === "object" && "error" in result && result.error) {
+        setSignOutError(t("saveFailed"));
+        return;
+      }
+      router.push("/sign-in");
+      router.refresh();
+    } catch {
+      setSignOutError(t("networkError"));
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
@@ -184,6 +191,12 @@ function StaffFrame({
             placeholder={t("search")}
             aria-label={t("search")}
             onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                submitSearch();
+              }
+            }}
           />
         </SidebarHeader>
         <SidebarContent>
@@ -192,25 +205,31 @@ function StaffFrame({
               <SidebarMenu>
                 <SidebarMenuItem>
                   <SidebarMenuButton isActive={pathname === "/staff" || pathname.startsWith("/staff/projects")} asChild>
-                    <Link href="/staff">
+                    <Link
+                      href="/staff"
+                      aria-current={pathname === "/staff" || pathname.startsWith("/staff/projects") ? "page" : undefined}
+                    >
                       <Inbox />
                       <span>{t("inbox")}</span>
                     </Link>
                   </SidebarMenuButton>
                   {newInboxCount > 0 ? (
                     <SidebarMenuBadge
-                      className="bg-transparent pe-0"
+                      className="min-w-5 rounded-full bg-primary/15 px-1.5 text-[11px] font-semibold tabular-nums text-primary"
                       title={t("inboxNew", { count: String(newInboxCount) })}
                       aria-label={t("inboxNew", { count: String(newInboxCount) })}
                     >
-                      <span className="size-2 rounded-full bg-sky-500" aria-hidden />
+                      {newInboxCount > 99 ? "99+" : newInboxCount}
                     </SidebarMenuBadge>
                   ) : null}
                 </SidebarMenuItem>
                 {user.role === "admin" ? (
                   <SidebarMenuItem>
                     <SidebarMenuButton isActive={pathname.startsWith("/staff/questionnaire")} asChild>
-                      <Link href="/staff/questionnaire">
+                      <Link
+                        href="/staff/questionnaire"
+                        aria-current={pathname.startsWith("/staff/questionnaire") ? "page" : undefined}
+                      >
                         <FileText />
                         <span>{t("questionnaire")}</span>
                       </Link>
@@ -220,7 +239,10 @@ function StaffFrame({
                 {user.role === "admin" ? (
                   <SidebarMenuItem>
                     <SidebarMenuButton isActive={pathname.startsWith("/staff/users")} asChild>
-                      <Link href="/staff/users">
+                      <Link
+                        href="/staff/users"
+                        aria-current={pathname.startsWith("/staff/users") ? "page" : undefined}
+                      >
                         <Users />
                         <span>{t("usersAccess")}</span>
                       </Link>
@@ -230,7 +252,10 @@ function StaffFrame({
                 {user.role === "admin" ? (
                   <SidebarMenuItem>
                     <SidebarMenuButton isActive={pathname.startsWith("/staff/pricing")} asChild>
-                      <Link href="/staff/pricing">
+                      <Link
+                        href="/staff/pricing"
+                        aria-current={pathname.startsWith("/staff/pricing") ? "page" : undefined}
+                      >
                         <Tags />
                         <span>{t("pricingCatalog")}</span>
                       </Link>
@@ -266,7 +291,7 @@ function StaffFrame({
                     </Avatar>
                     <span className="grid min-w-0 text-start leading-tight">
                       <span className="truncate font-medium">{user.name}</span>
-                      <span className="truncate text-xs text-muted-foreground">{user.email}</span>
+                      <span className="min-w-0 truncate text-xs text-muted-foreground [overflow-wrap:anywhere]" dir="ltr">{user.email}</span>
                     </span>
                   </SidebarMenuButton>
                 </DropdownMenuTrigger>
@@ -283,14 +308,21 @@ function StaffFrame({
           </SidebarMenu>
         </SidebarFooter>
       </Sidebar>
-      <SidebarInset>
-        <header className="sticky top-0 z-50 flex h-14 shrink-0 items-center gap-2 border-b bg-background/40 px-4 backdrop-blur-md md:rounded-t-xl">
+      <SidebarInset className="scroll-pt-16">
+        <header className="sticky top-0 z-50 flex h-14 shrink-0 items-center gap-2 border-b bg-background/90 px-4 backdrop-blur-md md:rounded-t-xl">
           <SidebarTrigger />
           <div className="ms-auto flex items-center gap-2">
             <ThemeToggle />
           </div>
         </header>
-        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col p-6">{children}</div>
+        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col p-6">
+          {signOutError ? (
+            <p className="mb-4 text-sm text-destructive" role="alert">
+              {signOutError}
+            </p>
+          ) : null}
+          {children}
+        </div>
       </SidebarInset>
     </>
   );

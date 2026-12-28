@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Plus, Search, X } from "lucide-react";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ import {
   type QuestionnaireV2,
   type QuestionDefinition,
 } from "@/features/questionnaire/v2";
+import { useConfirmDialog } from "./confirm-dialog";
 import { OptionSelect } from "./option-select";
 
 function copy(value: { en: string; ar: string }, locale: "en" | "ar") {
@@ -129,15 +130,21 @@ export function EstimateRules({
   serviceFilter?: string;
 }) {
   const t = useTranslations("staff");
+  const { ask, confirm } = useConfirmDialog();
   const [catalog, setCatalog] = useState<CatalogSnapshot[]>([]);
   const [hourlyRate, setHourlyRate] = useState<string | null>(null);
   const [draft, setDraft] = useState<EstimateRule | null>(null);
+  const [initialDraftSnapshot, setInitialDraftSnapshot] = useState<string | null>(null);
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [quickCreateKey, setQuickCreateKey] = useState(0);
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
   const [filter, setFilter] = useState(serviceFilter ?? "all");
   const allRules = estimateRulesOf(definition);
   const rules = filter === "all" ? allRules : allRules.filter((rule) => rule.serviceId === filter);
+  const isDraftDirty =
+    draft !== null &&
+    initialDraftSnapshot !== null &&
+    JSON.stringify(draft) !== initialDraftSnapshot;
 
   useEffect(() => {
     let ignore = false;
@@ -182,7 +189,7 @@ export function EstimateRules({
 
   function openNew() {
     const serviceId = (filter !== "all" ? filter : undefined) || serviceFilter || definition.services[0]?.id || "";
-    setDraft({
+    const next: EstimateRule = {
       id: crypto.randomUUID(),
       serviceId,
       questionId: "",
@@ -191,18 +198,49 @@ export function EstimateRules({
       value: null,
       catalogItemId: "",
       enabled: true,
-    });
+    };
+    setDraft(next);
+    setInitialDraftSnapshot(JSON.stringify(next));
     setValidationErrors({});
   }
 
   function editRule(rule: EstimateRule) {
-    setDraft({ ...rule });
+    const next = { ...rule };
+    setDraft(next);
+    setInitialDraftSnapshot(JSON.stringify(next));
     setValidationErrors({});
   }
 
   function cancel() {
     setDraft(null);
+    setInitialDraftSnapshot(null);
     setValidationErrors({});
+  }
+
+  function requestCancel() {
+    if (!isDraftDirty) {
+      cancel();
+      return;
+    }
+    ask({
+      title: t("discardTitle"),
+      message: t("unsavedWarning"),
+      confirmLabel: t("discardAction"),
+      cancelLabel: t("keepEditing"),
+      destructive: true,
+      onConfirm: cancel,
+    });
+  }
+
+  function confirmRemoveRule(rule: EstimateRule) {
+    ask({
+      title: t("removeRuleTitle"),
+      message: t("removeRuleConfirm"),
+      confirmLabel: t("removeLine"),
+      cancelLabel: t("cancel"),
+      destructive: true,
+      onConfirm: () => save(allRules.filter((item) => item.id !== rule.id)),
+    });
   }
 
   function commit() {
@@ -267,6 +305,7 @@ export function EstimateRules({
 
     save(next);
     setDraft(null);
+    setInitialDraftSnapshot(null);
     setValidationErrors({});
   }
 
@@ -328,7 +367,7 @@ export function EstimateRules({
                 <span className="text-xs text-muted-foreground">
                   {t(`operator_${rule.operator}`)}
                   {conditionDetail ? `: ${conditionDetail}` : ""}
-                  {" → "}
+                  {" "}<ArrowRight className="inline size-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />{" "}
                   <span className="text-foreground">{item?.internalName ?? rule.catalogItemId}</span>
                 </span>
               </div>
@@ -339,8 +378,8 @@ export function EstimateRules({
                 <Button
                   type="button"
                   size="sm"
-                  variant="ghost"
-                  onClick={() => save(allRules.filter((item) => item.id !== rule.id))}
+                  variant="destructive"
+                  onClick={() => confirmRemoveRule(rule)}
                 >
                   {t("removeLine")}
                 </Button>
@@ -352,10 +391,10 @@ export function EstimateRules({
       <Dialog
         open={draft !== null}
         onOpenChange={(open) => {
-          if (!open) cancel();
+          if (!open) requestCancel();
         }}
       >
-        <DialogContent className="sm:max-w-xl" persistent>
+        <DialogContent className="sm:max-w-xl" persistent onEscapeKeyDown={() => requestCancel()}>
           <DialogHeader>
             <DialogTitle>
               {draft && allRules.some((r) => r.id === draft.id) ? t("editRule") : t("addRule")}
@@ -375,7 +414,7 @@ export function EstimateRules({
             />
           ) : null}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={cancel}>
+            <Button type="button" variant="outline" onClick={requestCancel}>
               {t("cancel")}
             </Button>
             <Button type="button" onClick={commit}>
@@ -391,6 +430,7 @@ export function EstimateRules({
         onOpenChange={setQuickCreateOpen}
         onCreated={handleQuickCreated}
       />
+      {confirm}
     </section>
   );
 }
@@ -402,6 +442,7 @@ function SearchableQuestionPicker({
   locale,
   onChange,
   error,
+  ariaDescribedBy,
   id,
 }: {
   definition: QuestionnaireV2;
@@ -410,11 +451,16 @@ function SearchableQuestionPicker({
   locale: "en" | "ar";
   onChange: (questionId: string) => void;
   error?: string;
+  ariaDescribedBy?: string;
   id?: string;
 }) {
   const t = useTranslations("staff");
+  const listboxId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [activeIndex, setActiveIndex] = useState(-1);
 
   const { groups, allQuestions } = getEligibleQuestionsGrouped(definition, serviceId, locale, value);
   const selected = allQuestions.find((item) => item.question.id === value);
@@ -435,14 +481,67 @@ function SearchableQuestionPicker({
         .filter((group) => group.questions.length > 0)
     : groups;
 
+  const flatVisible = filteredGroups.flatMap((group) => group.questions);
+  const effectiveActiveIndex =
+    flatVisible.length === 0
+      ? -1
+      : activeIndex >= 0 && activeIndex < flatVisible.length
+        ? activeIndex
+        : 0;
+
+  function selectQuestion(questionId: string) {
+    onChange(questionId);
+    setOpen(false);
+    setSearch("");
+    setActiveIndex(-1);
+    requestAnimationFrame(() => triggerRef.current?.focus());
+  }
+
+  function handleSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (flatVisible.length === 0) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      const next = (effectiveActiveIndex + 1) % flatVisible.length;
+      setActiveIndex(next);
+      optionRefs.current[next]?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      const next = (effectiveActiveIndex - 1 + flatVisible.length) % flatVisible.length;
+      setActiveIndex(next);
+      optionRefs.current[next]?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const target = flatVisible[effectiveActiveIndex];
+      if (target) selectQuestion(target.question.id);
+    }
+  }
+
+  let runningIndex = 0;
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        if (nextOpen) {
+          const selectedIdx = flatVisible.findIndex((item) => item.question.id === value);
+          setActiveIndex(selectedIdx >= 0 ? selectedIdx : 0);
+        } else {
+          setActiveIndex(-1);
+        }
+      }}
+    >
       <PopoverTrigger asChild>
         <button
+          ref={triggerRef}
           type="button"
           id={id}
+          role="combobox"
           aria-haspopup="listbox"
           aria-expanded={open}
+          aria-controls={open ? listboxId : undefined}
+          aria-invalid={Boolean(error) || undefined}
+          aria-describedby={ariaDescribedBy}
           data-invalid={Boolean(error) || undefined}
           className={cn(
             "flex w-full items-center justify-between rounded-lg border border-input bg-transparent px-3 py-2 text-start text-sm transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
@@ -451,18 +550,24 @@ function SearchableQuestionPicker({
           )}
         >
           <span className="truncate">{selected ? selected.displayLabel : t("selectQuestion")}</span>
-          <ChevronDown className="size-4 shrink-0 text-muted-foreground ms-2 pointer-events-none" />
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground ms-2 pointer-events-none" aria-hidden="true" />
         </button>
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="w-[calc(var(--radix-popover-trigger-width))] min-w-[320px] max-w-full p-2"
+        className="w-[calc(var(--radix-popover-trigger-width))] min-w-[320px] max-w-[calc(100vw-2rem)] p-2"
       >
         <div className="relative mb-2">
-          <Search className="absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+          <Search className="absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground pointer-events-none" aria-hidden="true" />
           <Input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setActiveIndex(0);
+            }}
+            onKeyDown={handleSearchKeyDown}
+            aria-controls={listboxId}
+            aria-activedescendant={effectiveActiveIndex >= 0 ? `${listboxId}-opt-${effectiveActiveIndex}` : undefined}
             placeholder={t("searchQuestions")}
             className="h-8 ps-8 pe-8 text-sm"
             autoFocus
@@ -470,14 +575,18 @@ function SearchableQuestionPicker({
           {search ? (
             <button
               type="button"
-              onClick={() => setSearch("")}
-              className="absolute end-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5"
+              aria-label={t("clearSearch")}
+              onClick={() => {
+                setSearch("");
+                setActiveIndex(0);
+              }}
+              className="absolute end-2 top-1/2 -translate-y-1/2 rounded-sm text-muted-foreground hover:text-foreground p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <X className="size-3.5" />
+              <X className="size-3.5" aria-hidden="true" />
             </button>
           ) : null}
         </div>
-        <div className="max-h-60 overflow-y-auto space-y-2">
+        <div id={listboxId} role="listbox" aria-label={t("ruleQuestion")} className="max-h-60 overflow-y-auto space-y-2">
           {groups.length === 0 ? (
             <p className="p-3 text-xs text-center text-muted-foreground">{t("noEligibleQuestions")}</p>
           ) : filteredGroups.length === 0 ? (
@@ -491,24 +600,26 @@ function SearchableQuestionPicker({
                 <div className="space-y-0.5">
                   {group.questions.map((q) => {
                     const isSelected = q.question.id === value;
+                    const optIndex = runningIndex++;
+                    const isActive = optIndex === effectiveActiveIndex;
                     return (
                       <button
                         key={q.question.id}
+                        ref={(el) => { optionRefs.current[optIndex] = el; }}
+                        id={`${listboxId}-opt-${optIndex}`}
                         type="button"
                         role="option"
                         aria-selected={isSelected}
+                        data-active={isActive || undefined}
                         className={cn(
                           "w-full text-start px-2 py-1.5 rounded-md text-sm flex items-center justify-between transition-colors",
-                          isSelected ? "bg-accent text-accent-foreground font-medium" : "hover:bg-muted/70",
+                          isSelected ? "bg-accent text-accent-foreground font-medium" : isActive ? "bg-muted" : "hover:bg-muted/70",
                         )}
-                        onClick={() => {
-                          onChange(q.question.id);
-                          setOpen(false);
-                          setSearch("");
-                        }}
+                        onMouseEnter={() => setActiveIndex(optIndex)}
+                        onClick={() => selectQuestion(q.question.id)}
                       >
                         <span className="truncate">{q.displayLabel}</span>
-                        {isSelected ? <Check className="size-4 shrink-0 text-primary ms-2" /> : null}
+                        {isSelected ? <Check className="size-4 shrink-0 text-primary ms-2" aria-hidden="true" /> : null}
                       </button>
                     );
                   })}
@@ -549,6 +660,7 @@ function SearchableCatalogPicker({
   onChange,
   onQuickCreate,
   error,
+  ariaDescribedBy,
 }: {
   id?: string;
   items: CatalogSnapshot[];
@@ -558,10 +670,15 @@ function SearchableCatalogPicker({
   onChange: (catalogItemId: string) => void;
   onQuickCreate: () => void;
   error?: string;
+  ariaDescribedBy?: string;
 }) {
   const t = useTranslations("staff");
+  const listboxId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [activeIndex, setActiveIndex] = useState(-1);
 
   const selected = items.find((item) => item.id === value);
   const query = search.trim().toLowerCase();
@@ -572,14 +689,64 @@ function SearchableCatalogPicker({
       })
     : items;
 
+  const effectiveActiveIndex =
+    filtered.length === 0
+      ? -1
+      : activeIndex >= 0 && activeIndex < filtered.length
+        ? activeIndex
+        : 0;
+
+  function selectItem(itemId: string) {
+    onChange(itemId);
+    setOpen(false);
+    setSearch("");
+    setActiveIndex(-1);
+    requestAnimationFrame(() => triggerRef.current?.focus());
+  }
+
+  function handleSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (filtered.length === 0) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      const next = (effectiveActiveIndex + 1) % filtered.length;
+      setActiveIndex(next);
+      optionRefs.current[next]?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      const next = (effectiveActiveIndex - 1 + filtered.length) % filtered.length;
+      setActiveIndex(next);
+      optionRefs.current[next]?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const target = filtered[effectiveActiveIndex];
+      if (target) selectItem(target.id);
+    }
+  }
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        if (nextOpen) {
+          const selectedIdx = filtered.findIndex((item) => item.id === value);
+          setActiveIndex(selectedIdx >= 0 ? selectedIdx : 0);
+        } else {
+          setActiveIndex(-1);
+        }
+      }}
+    >
       <PopoverTrigger asChild>
         <button
+          ref={triggerRef}
           type="button"
           id={id}
+          role="combobox"
           aria-haspopup="listbox"
           aria-expanded={open}
+          aria-controls={open ? listboxId : undefined}
+          aria-invalid={Boolean(error) || undefined}
+          aria-describedby={ariaDescribedBy}
           data-invalid={Boolean(error) || undefined}
           className={cn(
             "flex w-full items-center justify-between rounded-lg border border-input bg-transparent px-3 py-2 text-start text-sm transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
@@ -588,18 +755,24 @@ function SearchableCatalogPicker({
           )}
         >
           <span className="truncate">{selected ? selected.internalName : t("selectCatalogItem")}</span>
-          <ChevronDown className="size-4 shrink-0 text-muted-foreground ms-2 pointer-events-none" />
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground ms-2 pointer-events-none" aria-hidden="true" />
         </button>
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="w-[calc(var(--radix-popover-trigger-width))] min-w-[320px] max-w-full p-2"
+        className="w-[calc(var(--radix-popover-trigger-width))] min-w-[320px] max-w-[calc(100vw-2rem)] p-2"
       >
         <div className="relative mb-2">
-          <Search className="absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+          <Search className="absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground pointer-events-none" aria-hidden="true" />
           <Input
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setActiveIndex(0);
+            }}
+            onKeyDown={handleSearchKeyDown}
+            aria-controls={listboxId}
+            aria-activedescendant={effectiveActiveIndex >= 0 ? `${listboxId}-opt-${effectiveActiveIndex}` : undefined}
             placeholder={t("searchCatalogItems")}
             className="h-8 ps-8 pe-8 text-sm"
             autoFocus
@@ -608,36 +781,40 @@ function SearchableCatalogPicker({
             <button
               type="button"
               aria-label={t("clearSearch")}
-              onClick={() => setSearch("")}
-              className="absolute end-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5"
+              onClick={() => {
+                setSearch("");
+                setActiveIndex(0);
+              }}
+              className="absolute end-2 top-1/2 -translate-y-1/2 rounded-sm text-muted-foreground hover:text-foreground p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <X className="size-3.5" />
+              <X className="size-3.5" aria-hidden="true" />
             </button>
           ) : null}
         </div>
-        <div role="listbox" aria-label={t("catalogItem")} className="max-h-60 overflow-y-auto space-y-1">
+        <div id={listboxId} role="listbox" aria-label={t("catalogItem")} className="max-h-60 overflow-y-auto space-y-1">
           {items.length === 0 ? (
             <p className="p-3 text-xs text-center text-muted-foreground">{t("noCatalogItems")}</p>
           ) : filtered.length === 0 ? (
             <p className="p-3 text-xs text-center text-muted-foreground">{t("catalogEmpty")}</p>
           ) : (
-            filtered.map((item) => {
+            filtered.map((item, idx) => {
               const isSelected = item.id === value;
+              const isActive = idx === effectiveActiveIndex;
               return (
                 <button
                   key={item.id}
+                  ref={(el) => { optionRefs.current[idx] = el; }}
+                  id={`${listboxId}-opt-${idx}`}
                   type="button"
                   role="option"
                   aria-selected={isSelected}
+                  data-active={isActive || undefined}
                   className={cn(
                     "w-full text-start px-2 py-1.5 rounded-md text-sm flex items-start justify-between gap-2 transition-colors",
-                    isSelected ? "bg-accent text-accent-foreground" : "hover:bg-muted/70",
+                    isSelected ? "bg-accent text-accent-foreground" : isActive ? "bg-muted" : "hover:bg-muted/70",
                   )}
-                  onClick={() => {
-                    onChange(item.id);
-                    setOpen(false);
-                    setSearch("");
-                  }}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onClick={() => selectItem(item.id)}
                 >
                   <div className="min-w-0 flex-1 grid gap-0.5">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -656,7 +833,7 @@ function SearchableCatalogPicker({
                     <p className="truncate text-xs text-muted-foreground">{copy(item.description, locale)}</p>
                     <p className="text-xs text-muted-foreground">{formatCatalogPrice(item, hourlyRate, t)}</p>
                   </div>
-                  {isSelected ? <Check className="size-4 shrink-0 text-primary mt-0.5" /> : null}
+                  {isSelected ? <Check className="size-4 shrink-0 text-primary mt-0.5" aria-hidden="true" /> : null}
                 </button>
               );
             })
@@ -673,7 +850,7 @@ function SearchableCatalogPicker({
               onQuickCreate();
             }}
           >
-            <Plus className="size-3.5 inline-start" />
+            <Plus className="size-3.5" data-icon="inline-start" />
             {t("newCatalogItem")}
           </Button>
         </div>
@@ -694,6 +871,8 @@ function QuickCatalogItemDialog({
   onCreated: (item: CatalogSnapshot) => void;
 }) {
   const t = useTranslations("staff");
+  const { ask, confirm } = useConfirmDialog();
+  const idPrefix = useId();
   const [internalName, setInternalName] = useState("");
   const [descriptionEn, setDescriptionEn] = useState("");
   const [descriptionAr, setDescriptionAr] = useState("");
@@ -705,6 +884,36 @@ function QuickCatalogItemDialog({
   const [billingParty, setBillingParty] = useState<BillingParty>("effective");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<"internalName" | "descriptionEn" | "descriptionAr" | "hourlyRateOverride", string>>>({});
+
+  const isDirty =
+    internalName !== "" ||
+    descriptionEn !== "" ||
+    descriptionAr !== "" ||
+    pricingMethod !== "fixed" ||
+    fixedAmount !== "" ||
+    defaultHours !== "" ||
+    hourlyRateOverride !== null ||
+    billingFrequency !== "once" ||
+    billingParty !== "effective";
+
+  function requestClose() {
+    if (pending) return;
+    if (!isDirty) {
+      onOpenChange(false);
+      return;
+    }
+    ask({
+      title: t("discardTitle"),
+      message: t("unsavedWarning"),
+      confirmLabel: t("discardAction"),
+      cancelLabel: t("keepEditing"),
+      destructive: true,
+      onConfirm: () => onOpenChange(false),
+    });
+  }
+
+  const errorIdFor = (field: string) => `${idPrefix}-${field}-error`;
 
   const previewSummary = catalogPriceSummary(
     {
@@ -717,17 +926,24 @@ function QuickCatalogItemDialog({
   );
 
   async function saveQuickItem() {
-    if (!internalName.trim() || !descriptionEn.trim() || !descriptionAr.trim()) {
+    const nextFieldErrors: Partial<Record<"internalName" | "descriptionEn" | "descriptionAr" | "hourlyRateOverride", string>> = {};
+    if (!internalName.trim()) nextFieldErrors.internalName = t("catalogRequired");
+    if (!descriptionEn.trim()) nextFieldErrors.descriptionEn = t("catalogRequired");
+    if (!descriptionAr.trim()) nextFieldErrors.descriptionAr = t("catalogRequired");
+    if (nextFieldErrors.internalName || nextFieldErrors.descriptionEn || nextFieldErrors.descriptionAr) {
+      setFieldErrors(nextFieldErrors);
       setError(t("catalogRequired"));
       return;
     }
     if (pricingMethod === "hourly" && hourlyRateOverride !== null && !hourlyRateOverride.trim()) {
+      setFieldErrors({ hourlyRateOverride: t("catalogCustomRateRequired") });
       setError(t("catalogCustomRateRequired"));
       return;
     }
 
     setPending(true);
     setError("");
+    setFieldErrors({});
     try {
       const response = await fetch("/api/staff/pricing", {
         method: "POST",
@@ -780,8 +996,9 @@ function QuickCatalogItemDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg" persistent>
+    <>
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) requestClose(); }}>
+      <DialogContent className="sm:max-w-lg" persistent onEscapeKeyDown={() => requestClose()}>
         <DialogHeader>
           <DialogTitle>{t("quickCreateCatalogTitle")}</DialogTitle>
         </DialogHeader>
@@ -791,21 +1008,64 @@ function QuickCatalogItemDialog({
               {t("internalName")}
               <span className="text-destructive"> *</span>
             </span>
-            <Input value={internalName} onChange={(event) => setInternalName(event.target.value)} />
+            <Input
+              value={internalName}
+              aria-invalid={Boolean(fieldErrors.internalName) || undefined}
+              aria-describedby={fieldErrors.internalName ? errorIdFor("internalName") : undefined}
+              onChange={(event) => {
+                setInternalName(event.target.value);
+                setFieldErrors((prev) => ({ ...prev, internalName: undefined }));
+              }}
+            />
+            {fieldErrors.internalName ? (
+              <span id={errorIdFor("internalName")} role="alert" className="text-xs text-destructive">
+                {fieldErrors.internalName}
+              </span>
+            ) : null}
           </label>
           <label className="grid gap-1.5 text-sm">
             <span className="font-medium">
               {t("descriptionEnglish")}
               <span className="text-destructive"> *</span>
             </span>
-            <Textarea dir="ltr" rows={2} value={descriptionEn} onChange={(event) => setDescriptionEn(event.target.value)} />
+            <Textarea
+              dir="ltr"
+              rows={2}
+              value={descriptionEn}
+              aria-invalid={Boolean(fieldErrors.descriptionEn) || undefined}
+              aria-describedby={fieldErrors.descriptionEn ? errorIdFor("descriptionEn") : undefined}
+              onChange={(event) => {
+                setDescriptionEn(event.target.value);
+                setFieldErrors((prev) => ({ ...prev, descriptionEn: undefined }));
+              }}
+            />
+            {fieldErrors.descriptionEn ? (
+              <span id={errorIdFor("descriptionEn")} role="alert" className="text-xs text-destructive">
+                {fieldErrors.descriptionEn}
+              </span>
+            ) : null}
           </label>
           <label className="grid gap-1.5 text-sm">
             <span className="font-medium">
               {t("descriptionArabic")}
               <span className="text-destructive"> *</span>
             </span>
-            <Textarea dir="rtl" rows={2} value={descriptionAr} onChange={(event) => setDescriptionAr(event.target.value)} />
+            <Textarea
+              dir="rtl"
+              rows={2}
+              value={descriptionAr}
+              aria-invalid={Boolean(fieldErrors.descriptionAr) || undefined}
+              aria-describedby={fieldErrors.descriptionAr ? errorIdFor("descriptionAr") : undefined}
+              onChange={(event) => {
+                setDescriptionAr(event.target.value);
+                setFieldErrors((prev) => ({ ...prev, descriptionAr: undefined }));
+              }}
+            />
+            {fieldErrors.descriptionAr ? (
+              <span id={errorIdFor("descriptionAr")} role="alert" className="text-xs text-destructive">
+                {fieldErrors.descriptionAr}
+              </span>
+            ) : null}
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="grid gap-1.5 text-sm">
@@ -856,8 +1116,18 @@ function QuickCatalogItemDialog({
                   <Input
                     value={hourlyRateOverride}
                     inputMode="decimal"
-                    onChange={(event) => setHourlyRateOverride(event.target.value)}
+                    aria-invalid={Boolean(fieldErrors.hourlyRateOverride) || undefined}
+                    aria-describedby={fieldErrors.hourlyRateOverride ? errorIdFor("hourlyRateOverride") : undefined}
+                    onChange={(event) => {
+                      setHourlyRateOverride(event.target.value);
+                      setFieldErrors((prev) => ({ ...prev, hourlyRateOverride: undefined }));
+                    }}
                   />
+                  {fieldErrors.hourlyRateOverride ? (
+                    <span id={errorIdFor("hourlyRateOverride")} role="alert" className="text-xs text-destructive">
+                      {fieldErrors.hourlyRateOverride}
+                    </span>
+                  ) : null}
                 </label>
               )}
             </div>
@@ -914,7 +1184,7 @@ function QuickCatalogItemDialog({
           </p>
         ) : null}
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="outline" disabled={pending} onClick={requestClose}>
             {t("cancel")}
           </Button>
           <Button type="button" disabled={pending} onClick={() => void saveQuickItem()}>
@@ -923,6 +1193,8 @@ function QuickCatalogItemDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    {confirm}
+    </>
   );
 }
 
@@ -948,9 +1220,11 @@ function RuleFields({
   onQuickCreate: () => void;
 }) {
   const t = useTranslations("staff");
+  const idPrefix = useId();
   const questionPickerId = useId();
   const operatorSelectId = useId();
   const catalogPickerId = useId();
+  const errorIdFor = (field: string) => `${idPrefix}-${field}-error`;
 
   const question = definition.questions.find((item) => item.id === draft.questionId);
   const operators = question ? operatorsForQuestion(question.type) : [];
@@ -1065,9 +1339,10 @@ function RuleFields({
           onValueChange={handleServiceChange}
           options={definition.services.map((service) => ({ value: service.id, label: copy(service.label, locale) }))}
           ariaInvalid={Boolean(validationErrors.serviceId)}
+          ariaDescribedBy={validationErrors.serviceId ? errorIdFor("serviceId") : undefined}
         />
         {validationErrors.serviceId ? (
-          <p className="text-sm text-destructive">{validationErrors.serviceId}</p>
+          <p id={errorIdFor("serviceId")} role="alert" className="text-sm text-destructive">{validationErrors.serviceId}</p>
         ) : null}
       </label>
 
@@ -1084,9 +1359,10 @@ function RuleFields({
           locale={locale}
           onChange={handleQuestionChange}
           error={validationErrors.questionId}
+          ariaDescribedBy={validationErrors.questionId ? errorIdFor("questionId") : undefined}
         />
         {validationErrors.questionId ? (
-          <p className="text-sm text-destructive">{validationErrors.questionId}</p>
+          <p id={errorIdFor("questionId")} role="alert" className="text-sm text-destructive">{validationErrors.questionId}</p>
         ) : null}
       </div>
 
@@ -1101,9 +1377,10 @@ function RuleFields({
             onValueChange={(op) => handleOperatorChange(op as RuleOperator)}
             options={operators.map((operator) => ({ value: operator, label: t(`operator_${operator}`) }))}
             ariaInvalid={Boolean(validationErrors.operator)}
+            ariaDescribedBy={validationErrors.operator ? errorIdFor("operator") : undefined}
           />
           {validationErrors.operator ? (
-            <p className="text-sm text-destructive">{validationErrors.operator}</p>
+            <p id={errorIdFor("operator")} role="alert" className="text-sm text-destructive">{validationErrors.operator}</p>
           ) : null}
         </label>
       ) : null}
@@ -1116,6 +1393,7 @@ function RuleFields({
             value={draft.value ?? ""}
             placeholder={t("enterComparisonValue")}
             aria-invalid={Boolean(validationErrors.value) || undefined}
+            aria-describedby={validationErrors.value ? errorIdFor("value") : undefined}
             onChange={(event) => {
               onChange({ ...draft, value: event.target.value });
               if (validationErrors.value) {
@@ -1128,11 +1406,15 @@ function RuleFields({
             }}
           />
           {validationErrors.value ? (
-            <p className="text-sm text-destructive">{validationErrors.value}</p>
+            <p id={errorIdFor("value")} role="alert" className="text-sm text-destructive">{validationErrors.value}</p>
           ) : null}
         </label>
       ) : draft.operator === "option_has" ? (
-        <fieldset className="grid gap-1.5 text-sm">
+        <fieldset
+          className="grid gap-1.5 text-sm"
+          aria-invalid={Boolean(validationErrors.options) || undefined}
+          aria-describedby={validationErrors.options ? errorIdFor("options") : undefined}
+        >
           <legend className="text-muted-foreground">{t("ruleOptions")}</legend>
           <div
             className={cn(
@@ -1164,7 +1446,7 @@ function RuleFields({
             ))}
           </div>
           {validationErrors.options ? (
-            <p className="text-sm text-destructive">{validationErrors.options}</p>
+            <p id={errorIdFor("options")} role="alert" className="text-sm text-destructive">{validationErrors.options}</p>
           ) : null}
         </fieldset>
       ) : draft.questionId ? (
@@ -1186,9 +1468,10 @@ function RuleFields({
             }}
             options={options}
             ariaInvalid={Boolean(validationErrors.options)}
+            ariaDescribedBy={validationErrors.options ? errorIdFor("options") : undefined}
           />
           {validationErrors.options ? (
-            <p className="text-sm text-destructive">{validationErrors.options}</p>
+            <p id={errorIdFor("options")} role="alert" className="text-sm text-destructive">{validationErrors.options}</p>
           ) : null}
         </label>
       ) : null}
@@ -1216,9 +1499,10 @@ function RuleFields({
             }
           }}
           error={validationErrors.catalogItemId}
+          ariaDescribedBy={validationErrors.catalogItemId ? errorIdFor("catalogItemId") : undefined}
         />
         {validationErrors.catalogItemId ? (
-          <p className="text-sm text-destructive">{validationErrors.catalogItemId}</p>
+          <p id={errorIdFor("catalogItemId")} role="alert" className="text-sm text-destructive">{validationErrors.catalogItemId}</p>
         ) : null}
       </div>
 

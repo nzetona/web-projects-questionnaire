@@ -68,6 +68,7 @@ export function ProposalRevisions({
   const { ask, confirm } = useConfirmDialog();
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
+  const [isError, setIsError] = useState(false);
   const [returnNotes, setReturnNotes] = useState<Record<string, string>>({});
   const waiting = revisions.some((revision) => revision.status === "submitted");
   const emptyProposal = lineCount === 0 || visibleLineCount === 0;
@@ -95,66 +96,92 @@ export function ProposalRevisions({
   async function sendProposal(revisionId: string, providerNotAccepted = false, dispatchAbandoned = false) {
     setPending(true);
     setMessage("");
-    const response = await fetch(`/api/staff/submissions/${projectId}/revisions/${revisionId}/email`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ providerNotAccepted, dispatchAbandoned }),
-    });
-    const body = (await response.json().catch(() => null)) as { error?: string } | null;
-    setPending(false);
-    if (body?.error === "dispatch_active") {
-      confirmUncertainSend(revisionId, true);
-      return;
+    setIsError(false);
+    try {
+      const response = await fetch(`/api/staff/submissions/${projectId}/revisions/${revisionId}/email`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ providerNotAccepted, dispatchAbandoned }),
+      });
+      const body = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (body?.error === "dispatch_active") {
+        confirmUncertainSend(revisionId, true);
+        return;
+      }
+      if (body?.error === "confirmation_required") {
+        confirmUncertainSend(revisionId, false);
+        return;
+      }
+      if (body?.error === "disabled") {
+        setIsError(true);
+        setMessage(t("emailDisabled"));
+        return;
+      }
+      if (body?.error === "unavailable") {
+        setIsError(true);
+        setMessage(t("emailUnavailable"));
+        return;
+      }
+      if (!response.ok) {
+        setIsError(true);
+        setMessage(t("saveFailed"));
+        return;
+      }
+      router.refresh();
+    } catch {
+      setIsError(true);
+      setMessage(t("networkError"));
+    } finally {
+      setPending(false);
     }
-    if (body?.error === "confirmation_required") {
-      confirmUncertainSend(revisionId, false);
-      return;
-    }
-    if (body?.error === "disabled") {
-      setMessage(t("emailDisabled"));
-      return;
-    }
-    if (body?.error === "unavailable") {
-      setMessage(t("emailUnavailable"));
-      return;
-    }
-    if (!response.ok) {
-      setMessage(t("saveFailed"));
-      return;
-    }
-    router.refresh();
   }
 
   async function submitRevision() {
     setPending(true);
     setMessage("");
-    const response = await fetch(`/api/staff/submissions/${projectId}/revisions`, { method: "POST" });
-    setPending(false);
-    if (!response.ok) {
-      const body = (await response.json().catch(() => null)) as { error?: string } | null;
-      if (body?.error === "pending") setMessage(t("revisionPending"));
-      else if (body?.error === "empty") setMessage(lineCount === 0 ? t("proposalEmpty") : t("proposalHidden"));
-      else setMessage(t("saveFailed"));
-      return;
+    setIsError(false);
+    try {
+      const response = await fetch(`/api/staff/submissions/${projectId}/revisions`, { method: "POST" });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: string } | null;
+        setIsError(true);
+        if (body?.error === "pending") setMessage(t("revisionPending"));
+        else if (body?.error === "empty") setMessage(lineCount === 0 ? t("proposalEmpty") : t("proposalHidden"));
+        else setMessage(t("saveFailed"));
+        return;
+      }
+      setMessage(t("revisionSubmitted"));
+      router.refresh();
+    } catch {
+      setIsError(true);
+      setMessage(t("networkError"));
+    } finally {
+      setPending(false);
     }
-    setMessage(t("revisionSubmitted"));
-    router.refresh();
   }
 
   async function review(revisionId: string, action: "return" | "approve") {
     setPending(true);
     setMessage("");
-    const response = await fetch(`/api/staff/submissions/${projectId}/revisions/${revisionId}/${action}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: action === "return" ? JSON.stringify({ note: returnNotes[revisionId] ?? "" }) : undefined,
-    });
-    setPending(false);
-    if (!response.ok) {
-      setMessage(t("saveFailed"));
-      return;
+    setIsError(false);
+    try {
+      const response = await fetch(`/api/staff/submissions/${projectId}/revisions/${revisionId}/${action}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: action === "return" ? JSON.stringify({ note: returnNotes[revisionId] ?? "" }) : undefined,
+      });
+      if (!response.ok) {
+        setIsError(true);
+        setMessage(t("saveFailed"));
+        return;
+      }
+      router.refresh();
+    } catch {
+      setIsError(true);
+      setMessage(t("networkError"));
+    } finally {
+      setPending(false);
     }
-    router.refresh();
   }
 
   return (
@@ -187,12 +214,12 @@ export function ProposalRevisions({
             <li key={revision.id} className="grid gap-2 rounded-lg border px-3 py-2 text-sm">
               <div className="flex items-center justify-between gap-3">
                 <span className="flex flex-wrap items-center gap-2">
-                  <span>
+                  <span className="tabular-nums">
                     {t("revision")} {revision.number}
                   </span>
                   <Badge variant={revision.status === "approved" ? "default" : "secondary"}>{statusLabel(revision.status)}</Badge>
                 </span>
-                <span className="text-xs text-muted-foreground">{formatDate(revision.createdAt)}</span>
+                <span className="text-xs tabular-nums text-muted-foreground">{formatDate(revision.createdAt)}</span>
               </div>
               <p className="text-xs text-muted-foreground">
                 {t("submittedBy", { name: revision.submittedByName || t("unnamed") })}
@@ -219,8 +246,11 @@ export function ProposalRevisions({
                   </a>
                 </Button>
                 {job ? (
-                  <span className="text-xs text-muted-foreground">
-                    {job.recipient} · {emailStatusLabel(job.status)}
+                  <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <span className="min-w-0 [overflow-wrap:anywhere]" dir="ltr">{job.recipient}</span>
+                    <Badge variant={job.status === "failed" || job.status === "bounced" ? "destructive" : "secondary"}>
+                      {emailStatusLabel(job.status)}
+                    </Badge>
                   </span>
                 ) : null}
                 {canSend ? (
@@ -274,7 +304,11 @@ export function ProposalRevisions({
           })}
         </ul>
       )}
-      {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
+      {message ? (
+        <p className={isError ? "text-sm text-destructive" : "text-sm text-muted-foreground"} role={isError ? "alert" : "status"}>
+          {message}
+        </p>
+      ) : null}
       {confirm}
     </section>
   );

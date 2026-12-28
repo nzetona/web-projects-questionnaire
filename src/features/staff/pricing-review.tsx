@@ -35,54 +35,70 @@ export function PricingReview({
   async function retry() {
     setPending(true);
     setMessage("");
-    const response = await fetch(`/api/staff/submissions/${projectId}/estimate`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "retry" }),
-    });
-    setPending(false);
-    if (!response.ok) {
-      setMessage(t("suggestionFailed"));
-      return;
+    try {
+      const response = await fetch(`/api/staff/submissions/${projectId}/estimate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "retry" }),
+      });
+      if (!response.ok) {
+        setMessage(t("suggestionFailed"));
+        return;
+      }
+      router.refresh();
+    } catch {
+      setMessage(t("networkError"));
+    } finally {
+      setPending(false);
     }
-    router.refresh();
   }
 
   async function apply() {
     setPending(true);
     setMessage("");
-    const response = await fetch(`/api/staff/submissions/${projectId}/estimate`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "apply", keys: selected, stamp }),
-    });
-    setPending(false);
-    if (response.status === 409) {
-      setMessage(t("reviewAgain"));
-      return;
+    try {
+      const response = await fetch(`/api/staff/submissions/${projectId}/estimate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "apply", keys: selected, stamp }),
+      });
+      if (response.status === 409) {
+        setMessage(t("reviewAgain"));
+        return;
+      }
+      if (!response.ok) {
+        setMessage(t("saveFailed"));
+        return;
+      }
+      setOpen(false);
+      setSelected([]);
+      router.refresh();
+    } catch {
+      setMessage(t("networkError"));
+    } finally {
+      setPending(false);
     }
-    if (!response.ok) {
-      setMessage(t("saveFailed"));
-      return;
-    }
-    setOpen(false);
-    setSelected([]);
-    router.refresh();
   }
 
   async function review(questionId: string) {
     setPending(true);
-    const response = await fetch(`/api/staff/submissions/${projectId}/estimate-reviews`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ questionId }),
-    });
-    setPending(false);
-    if (!response.ok) {
-      setMessage(t("saveFailed"));
-      return;
+    setMessage("");
+    try {
+      const response = await fetch(`/api/staff/submissions/${projectId}/estimate-reviews`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ questionId }),
+      });
+      if (!response.ok) {
+        setMessage(t("saveFailed"));
+        return;
+      }
+      router.refresh();
+    } catch {
+      setMessage(t("networkError"));
+    } finally {
+      setPending(false);
     }
-    router.refresh();
   }
 
   const reason = (item: ReviewFinding) => {
@@ -130,9 +146,13 @@ export function PricingReview({
           ))}
         </ul>
       ) : null}
-      {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-xl" persistent>
+      {message && !open ? (
+        <p className="text-sm text-destructive" role="alert">
+          {message}
+        </p>
+      ) : null}
+      <Dialog open={open} onOpenChange={(next) => { if (!pending) setOpen(next); }}>
+        <DialogContent className="sm:max-w-xl" persistent onEscapeKeyDown={() => { if (!pending) setOpen(false); }}>
           <DialogHeader>
             <DialogTitle>{t("reviewSuggestions")}</DialogTitle>
           </DialogHeader>
@@ -158,6 +178,11 @@ export function PricingReview({
               );
             })}
             <p className="text-xs text-muted-foreground">{t("suggestionSelection")}</p>
+            {message ? (
+              <p className="text-sm text-destructive" role="alert">
+                {message}
+              </p>
+            ) : null}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>

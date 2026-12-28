@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   ArrowUpDown,
   Check,
   ChevronDown,
@@ -514,8 +515,8 @@ function ServicesList({
                       }
                     />
                   </TableCell>
-                  <TableCell className={cellClass}>{stats.steps}</TableCell>
-                  <TableCell className={cellClass}>{stats.questions}</TableCell>
+                  <TableCell className={`tabular-nums ${cellClass}`}>{stats.steps}</TableCell>
+                  <TableCell className={`tabular-nums ${cellClass}`}>{stats.questions}</TableCell>
                   <TableCell className={`whitespace-normal ${cellClass}`}>
                     {stats.issues.length === 0 ? (
                       <Badge variant="outline">{t("completeStatus")}</Badge>
@@ -523,7 +524,7 @@ function ServicesList({
                       <span className="text-sm text-muted-foreground">{stats.issues.join(" · ")}</span>
                     )}
                   </TableCell>
-                  <TableCell className={`sticky end-0 bg-card group-hover:bg-muted/50 ${cellClass}`}>
+                  <TableCell className={`sticky end-0 bg-card group-hover:bg-muted ${cellClass}`}>
                     <div className="flex items-center justify-end gap-1">
                       <Button
                         type="button"
@@ -543,12 +544,12 @@ function ServicesList({
                       >
                         {isCopied ? (
                           <>
-                            <Check className="size-3.5 inline-start" />
+                            <Check className="size-3.5" data-icon="inline-start" />
                             {t("liveLinkCopied")}
                           </>
                         ) : (
                           <>
-                            <Link2 className="size-3.5 inline-start" />
+                            <Link2 className="size-3.5" data-icon="inline-start" />
                             {t("copyLiveLink")}
                           </>
                         )}
@@ -707,7 +708,10 @@ function ServiceEditor({
   reservedSlugs: ReadonlySet<string>;
 }) {
   const t = useTranslations("staff");
+  const idPrefix = useId();
   const { ask, confirm } = useConfirmDialog();
+  const detailsErrorId = `${idPrefix}-details-error`;
+  const slugErrorId = `${idPrefix}-slug-error`;
   const service = serviceId ? definition.services.find((item) => item.id === serviceId) : null;
   const [label, setLabel] = useState<Localized>(service?.label ?? { en: "", ar: "" });
   const [description, setDescription] = useState<Localized>(service?.description ?? { en: "", ar: "" });
@@ -980,12 +984,12 @@ function ServiceEditor({
             >
               {copiedLive ? (
                 <>
-                  <Check className="size-4 inline-start" />
+                  <Check className="size-4" data-icon="inline-start" />
                   {t("liveLinkCopied")}
                 </>
               ) : (
                 <>
-                  <Link2 className="size-4 inline-start" />
+                  <Link2 className="size-4" data-icon="inline-start" />
                   {t("copyLiveLink")}
                 </>
               )}
@@ -1036,7 +1040,7 @@ function ServiceEditor({
       {stage === "details" ? (
         <div className="grid max-w-2xl gap-3 rounded-xl border bg-card p-4">
           {detailsError && detailsError.field !== "slug" ? (
-            <p className="text-sm text-destructive" role="alert">
+            <p id={detailsErrorId} className="text-sm text-destructive" role="alert">
               {detailsError.message}
             </p>
           ) : null}
@@ -1047,7 +1051,8 @@ function ServiceEditor({
             </span>
             <Input
               value={label.en}
-              aria-invalid={detailsError?.field === "label.en"}
+              aria-invalid={detailsError?.field === "label.en" || undefined}
+              aria-describedby={detailsError?.field === "label.en" ? detailsErrorId : undefined}
               onChange={(event) => {
                 const nextEn = event.target.value;
                 setLabel({ ...label, en: nextEn });
@@ -1066,7 +1071,8 @@ function ServiceEditor({
             <Input
               dir="rtl"
               value={label.ar}
-              aria-invalid={detailsError?.field === "label.ar"}
+              aria-invalid={detailsError?.field === "label.ar" || undefined}
+              aria-describedby={detailsError?.field === "label.ar" ? detailsErrorId : undefined}
               onChange={(event) => {
                 setLabel({ ...label, ar: event.target.value });
                 setDetailsError((prev) => (prev?.field === "label.ar" ? null : prev));
@@ -1083,7 +1089,8 @@ function ServiceEditor({
                 dir="ltr"
                 value={slug}
                 placeholder="ecommerce"
-                aria-invalid={Boolean(slugValidationError || detailsError?.field === "slug")}
+                aria-invalid={Boolean(slugValidationError || detailsError?.field === "slug") || undefined}
+                aria-describedby={slugValidationError || detailsError?.field === "slug" ? slugErrorId : undefined}
                 onChange={(event) => {
                   setSlugTouched(true);
                   setSlug(event.target.value);
@@ -1095,7 +1102,7 @@ function ServiceEditor({
               {t("serviceSlugHelp", { slug: trimmedSlug || "service" })}
             </p>
             {slugValidationError || detailsError?.field === "slug" ? (
-              <p className="text-xs text-destructive" role="alert">
+              <p id={slugErrorId} className="text-xs text-destructive" role="alert">
                 {slugValidationError ?? detailsError?.message}
               </p>
             ) : null}
@@ -1114,12 +1121,12 @@ function ServiceEditor({
                 >
                   {copiedLive ? (
                     <>
-                      <Check className="size-3.5 inline-start" />
+                      <Check className="size-3.5" data-icon="inline-start" />
                       {t("liveLinkCopied")}
                     </>
                   ) : (
                     <>
-                      <Link2 className="size-3.5 inline-start" />
+                      <Link2 className="size-3.5" data-icon="inline-start" />
                       {t("copyLiveLink")}
                     </>
                   )}
@@ -1133,7 +1140,7 @@ function ServiceEditor({
                 <p className="text-xs text-muted-foreground">{t("liveLinkUnavailable")}</p>
               )}
               {liveDiffersFromDraft && liveUrl ? (
-                <p className="text-xs text-amber-600 dark:text-amber-400">
+                <p className="text-xs text-amber-800 dark:text-amber-300">
                   {t("liveLinkDiffersNotice", { url: liveUrl })}
                 </p>
               ) : null}
@@ -1146,7 +1153,8 @@ function ServiceEditor({
             </span>
             <Textarea
               value={description.en}
-              aria-invalid={detailsError?.field === "description.en"}
+              aria-invalid={detailsError?.field === "description.en" || undefined}
+              aria-describedby={detailsError?.field === "description.en" ? detailsErrorId : undefined}
               onChange={(event) => {
                 setDescription({ ...description, en: event.target.value });
                 setDetailsError((prev) => (prev?.field === "description.en" ? null : prev));
@@ -1161,7 +1169,8 @@ function ServiceEditor({
             <Textarea
               dir="rtl"
               value={description.ar}
-              aria-invalid={detailsError?.field === "description.ar"}
+              aria-invalid={detailsError?.field === "description.ar" || undefined}
+              aria-describedby={detailsError?.field === "description.ar" ? detailsErrorId : undefined}
               onChange={(event) => {
                 setDescription({ ...description, ar: event.target.value });
                 setDetailsError((prev) => (prev?.field === "description.ar" ? null : prev));
@@ -1213,9 +1222,6 @@ function ServiceEditor({
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => handleStageChange("steps")}>
               {t("wizardBack")}
-            </Button>
-            <Button type="button" variant="outline" onClick={() => handleStageChange("review")}>
-              {t("wizardSkipPricing")}
             </Button>
             <Button type="button" onClick={() => handleStageChange("review")}>
               {t("wizardNextReview")}
@@ -1284,8 +1290,30 @@ function ServiceOutline({
   }, [definition, locale]);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [stepTitle, setStepTitle] = useState<Localized>({ en: "", ar: "" });
+  const [initialStepTitle, setInitialStepTitle] = useState<Localized>({ en: "", ar: "" });
   const [addingStep, setAddingStep] = useState(false);
   const [editingStepId, setEditingStepId] = useState<string | null>(null);
+  const isStepDirty = stepTitle.en !== initialStepTitle.en || stepTitle.ar !== initialStepTitle.ar;
+
+  function closeStepDialog() {
+    setAddingStep(false);
+    setEditingStepId(null);
+  }
+
+  function requestCloseStepDialog() {
+    if (!isStepDirty) {
+      closeStepDialog();
+      return;
+    }
+    ask({
+      title: t("discardTitle"),
+      message: t("unsavedWarning"),
+      confirmLabel: t("discardAction"),
+      cancelLabel: t("keepEditing"),
+      destructive: true,
+      onConfirm: closeStepDialog,
+    });
+  }
   const [stepDupPending, setStepDupPending] = useState<{
     stepId: string;
     issues: CopyDependencyIssue[];
@@ -1451,7 +1479,12 @@ function ServiceOutline({
                     onUp={() => onChange(moveStep(definition, serviceId, placement.stepId, -1))}
                     onDown={() => onChange(moveStep(definition, serviceId, placement.stepId, 1))}
                   />
-                  <Button size="sm" variant="outline" onClick={() => { setEditingStepId(placement.stepId); setStepTitle(step?.title ?? { en: "", ar: "" }); }}>
+                  <Button size="sm" variant="outline" onClick={() => {
+                    const initial = step?.title ?? { en: "", ar: "" };
+                    setEditingStepId(placement.stepId);
+                    setStepTitle(initial);
+                    setInitialStepTitle(initial);
+                  }}>
                     {t("edit")}
                   </Button>
                   <RowMenu>
@@ -1629,7 +1662,7 @@ function ServiceOutline({
                                 <div className="flex items-center gap-2">
                                   <span
                                     className="p-1 text-muted-foreground hover:text-foreground touch-none"
-                                    aria-label={t("dragHandle")}
+                                    aria-hidden="true"
                                     title={t("dragHandle")}
                                   >
                                     <GripVertical className="size-4" />
@@ -1821,11 +1854,11 @@ function ServiceOutline({
                           size="sm"
                           onClick={() => onEditQuestion(null, { serviceId, stepId: placement.stepId })}
                         >
-                          <Plus className="size-3.5 inline-start" />
+                          <Plus className="size-3.5" data-icon="inline-start" />
                           {t("createQuestion")}
                         </Button>
                         <Button type="button" size="sm" variant="outline" onClick={() => onCopy(placement.stepId)}>
-                          <Copy className="size-3.5 inline-start" />
+                          <Copy className="size-3.5" data-icon="inline-start" />
                           {t("copyExistingQuestions")}
                         </Button>
                         {questions.length >= 2 ? (
@@ -1842,7 +1875,7 @@ function ServiceOutline({
                               });
                             }}
                           >
-                            <ArrowUpDown className="size-3.5 inline-start" />
+                            <ArrowUpDown className="size-3.5" data-icon="inline-start" />
                             {t("reorderQuestions")}
                           </Button>
                         ) : null}
@@ -1855,12 +1888,17 @@ function ServiceOutline({
           );
         })}
       </ul>
-      <Button type="button" variant="outline" className="w-fit" onClick={() => { setAddingStep(true); setStepTitle({ en: "", ar: "" }); }}>
+      <Button type="button" variant="outline" className="w-fit" onClick={() => {
+        const initial = { en: "", ar: "" };
+        setAddingStep(true);
+        setStepTitle(initial);
+        setInitialStepTitle(initial);
+      }}>
         {t("addStep")}
       </Button>
 
-      <Dialog open={addingStep || editingStepId !== null} onOpenChange={(open) => { if (!open) { setAddingStep(false); setEditingStepId(null); } }}>
-        <DialogContent persistent className="sm:max-w-lg">
+      <Dialog open={addingStep || editingStepId !== null} onOpenChange={(open) => { if (!open) requestCloseStepDialog(); }}>
+        <DialogContent persistent onEscapeKeyDown={() => requestCloseStepDialog()} className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{addingStep ? t("newStep") : t("editStep")}</DialogTitle>
           </DialogHeader>
@@ -1881,7 +1919,7 @@ function ServiceOutline({
             </Label>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setAddingStep(false); setEditingStepId(null); }}>
+            <Button variant="outline" onClick={requestCloseStepDialog}>
               {t("cancel")}
             </Button>
             <Button
@@ -1894,8 +1932,7 @@ function ServiceOutline({
                     steps: definition.steps.map((step) => (step.id === editingStepId ? { ...step, title: stepTitle } : step)),
                   });
                 }
-                setAddingStep(false);
-                setEditingStepId(null);
+                closeStepDialog();
               }}
             >
               {t("saveQuestion")}
@@ -1905,7 +1942,7 @@ function ServiceOutline({
       </Dialog>
 
       <Dialog open={stepDupPending !== null} onOpenChange={(open) => { if (!open) setStepDupPending(null); }}>
-        <DialogContent persistent className="sm:max-w-lg">
+        <DialogContent persistent onEscapeKeyDown={() => setStepDupPending(null)} className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{t("copyDependenciesTitle")}</DialogTitle>
           </DialogHeader>
@@ -1915,7 +1952,7 @@ function ServiceOutline({
               {stepDupPending?.issues.map((issue, idx) => (
                 <li key={`${issue.dependentQuestionId}-${issue.targetKind}-${issue.referencedQuestionId}-${idx}`}>
                   <span className="font-medium">{copy(issue.dependentLabel, locale)}</span>{" "}
-                  ({issue.targetKind === "notice" ? t("copyDependencyKindNotice") : t("copyDependencyKindVisibility")}) →{" "}
+                  ({issue.targetKind === "notice" ? t("copyDependencyKindNotice") : t("copyDependencyKindVisibility")}) <ArrowRight className="inline size-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />{" "}
                   <span>{issue.referencedLabel ? copy(issue.referencedLabel, locale) : issue.referencedQuestionId}</span>
                 </li>
               ))}
@@ -2005,6 +2042,7 @@ function CopyQuestionDialog({
   ) => void;
 }) {
   const t = useTranslations("staff");
+  const { ask, confirm } = useConfirmDialog();
   const [search, setSearch] = useState("");
   const [serviceFilter, setServiceFilter] = useState("all");
   const [stepFilter, setStepFilter] = useState("all");
@@ -2017,6 +2055,23 @@ function CopyQuestionDialog({
     issues: CopyDependencyIssue[];
     remapByRef: Record<string, { targetQuestionId: string; valueMap: Record<string, string> } | null>;
   } | null>(null);
+
+  const isCopyDirty = selectedIds.size > 0 || pendingResolution !== null || !copyRules;
+
+  function requestCancelCopy() {
+    if (!isCopyDirty) {
+      onCancel();
+      return;
+    }
+    ask({
+      title: t("discardTitle"),
+      message: t("unsavedWarning"),
+      confirmLabel: t("discardAction"),
+      cancelLabel: t("keepEditing"),
+      destructive: true,
+      onConfirm: onCancel,
+    });
+  }
 
   const destStep = definition.steps.find((s) => s.id === destination.stepId);
   const destService = definition.services.find((s) => s.id === destination.serviceId);
@@ -2188,7 +2243,8 @@ function CopyQuestionDialog({
     const allCanInclude = [...refGroups.values()].every((g) => g.canIncludePrerequisite);
 
     return (
-      <DialogContent persistent className="sm:max-w-2xl max-h-[85vh] flex flex-col p-0 overflow-hidden">
+      <>
+      <DialogContent persistent onEscapeKeyDown={() => requestCancelCopy()} className="sm:max-w-2xl max-h-[85vh] flex flex-col p-0 overflow-hidden">
         <DialogHeader className="p-6 pb-3 border-b">
           <DialogTitle className="text-lg font-bold">{t("copyDependenciesTitle")}</DialogTitle>
           <p className="text-xs text-muted-foreground">{t("copyDependenciesBody")}</p>
@@ -2199,7 +2255,7 @@ function CopyQuestionDialog({
             {pendingResolution.issues.map((issue, idx) => (
               <li key={`${issue.dependentQuestionId}-${issue.targetKind}-${issue.referencedQuestionId}-${idx}`}>
                 <span className="font-medium">{copy(issue.dependentLabel, locale)}</span>{" "}
-                ({issue.targetKind === "notice" ? t("copyDependencyKindNotice") : t("copyDependencyKindVisibility")}) →{" "}
+                ({issue.targetKind === "notice" ? t("copyDependencyKindNotice") : t("copyDependencyKindVisibility")}) <ArrowRight className="inline size-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />{" "}
                 <span>{issue.referencedLabel ? copy(issue.referencedLabel, locale) : issue.referencedQuestionId}</span>
               </li>
             ))}
@@ -2279,7 +2335,7 @@ function CopyQuestionDialog({
                           <span className="truncate font-medium">
                             {srcOpt ? copy(srcOpt.label, locale) : srcVal}
                           </span>
-                          <span className="text-muted-foreground">→</span>
+                          <ArrowRight className="inline size-3.5 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
                           <Select
                             value={mappedVal}
                             onValueChange={(newTargetVal) => {
@@ -2364,11 +2420,14 @@ function CopyQuestionDialog({
           </div>
         </DialogFooter>
       </DialogContent>
+      {confirm}
+      </>
     );
   }
 
   return (
-    <DialogContent persistent className="sm:max-w-2xl max-h-[85vh] flex flex-col p-0 overflow-hidden">
+    <>
+    <DialogContent persistent onEscapeKeyDown={() => requestCancelCopy()} className="sm:max-w-2xl max-h-[85vh] flex flex-col p-0 overflow-hidden">
       <DialogHeader className="p-6 pb-3 border-b">
         <DialogTitle className="text-lg font-bold">{t("copyExistingQuestions")}</DialogTitle>
         <p className="text-xs text-muted-foreground">{t("copyCreatesIndependent")}</p>
@@ -2392,10 +2451,11 @@ function CopyQuestionDialog({
             {search ? (
               <button
                 type="button"
+                aria-label={t("clearSearch")}
                 onClick={() => setSearch("")}
-                className="absolute end-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                className="absolute end-2.5 top-2.5 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <X className="size-4" />
+                <X className="size-4" aria-hidden="true" />
               </button>
             ) : null}
           </div>
@@ -2550,17 +2610,17 @@ function CopyQuestionDialog({
                         </Badge>
                       ) : null}
                       {question.required ? (
-                        <Badge variant="secondary" className="text-[11px] font-normal py-0 text-amber-600 dark:text-amber-400">
+                        <Badge variant="secondary" className="text-[11px] font-normal py-0 text-amber-800 dark:text-amber-300">
                           {t("requiredField")}
                         </Badge>
                       ) : null}
                       {question.options && question.options.length > 0 ? (
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="text-[11px] tabular-nums text-muted-foreground">
                           {t("optionsCount", { count: question.options.length })}
                         </span>
                       ) : null}
                       {hasRules ? (
-                        <Badge variant="outline" className="text-[11px] font-normal py-0 text-emerald-600 dark:text-emerald-400">
+                        <Badge variant="outline" className="text-[11px] font-normal py-0 text-emerald-800 dark:text-emerald-300">
                           {t("hasRules")}
                         </Badge>
                       ) : null}
@@ -2604,7 +2664,7 @@ function CopyQuestionDialog({
           <span>{t("copyPricingRules")}</span>
         </label>
         <div className="flex items-center gap-2 ms-auto">
-          <Button variant="outline" size="sm" onClick={onCancel}>
+          <Button variant="outline" size="sm" onClick={requestCancelCopy}>
             {t("cancel")}
           </Button>
           <Button
@@ -2617,6 +2677,8 @@ function CopyQuestionDialog({
         </div>
       </div>
     </DialogContent>
+    {confirm}
+    </>
   );
 }
 

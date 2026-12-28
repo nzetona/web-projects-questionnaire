@@ -37,6 +37,7 @@ import {
 } from "@/features/estimates/validation";
 import type { CatalogSnapshot } from "@/features/estimates/suggest";
 import type { BriefAnswer } from "./brief";
+import { useConfirmDialog } from "./confirm-dialog";
 import { OptionSelect } from "./option-select";
 
 const frequencyMessage = {
@@ -118,7 +119,9 @@ export function EstimateLines({
   const router = useRouter();
   const idPrefix = useId();
   const formId = `${idPrefix}-form`;
+  const { ask, confirm } = useConfirmDialog();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [initialDraftSnapshot, setInitialDraftSnapshot] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [autoDescription, setAutoDescription] = useState("");
   const [pending, setPending] = useState(false);
@@ -211,26 +214,52 @@ export function EstimateLines({
     setFormError("");
   }
 
+  const isDraftDirty =
+    draft !== null &&
+    initialDraftSnapshot !== null &&
+    JSON.stringify(draft) !== initialDraftSnapshot;
+
   function closeDialog() {
     if (pending) return;
     setDraft(null);
+    setInitialDraftSnapshot(null);
     setEditingId(null);
     setAutoDescription("");
     setFieldErrors({});
     setFormError("");
   }
 
+  function requestCloseDialog() {
+    if (pending) return;
+    if (!isDraftDirty) {
+      closeDialog();
+      return;
+    }
+    ask({
+      title: t("discardTitle"),
+      message: t("unsavedWarning"),
+      confirmLabel: t("discardAction"),
+      cancelLabel: t("keepEditing"),
+      destructive: true,
+      onConfirm: closeDialog,
+    });
+  }
+
   function openAdd() {
+    const next = blankDraft();
     setEditingId(null);
-    setDraft(blankDraft());
+    setDraft(next);
+    setInitialDraftSnapshot(JSON.stringify(next));
     setAutoDescription("");
     setFieldErrors({});
     setFormError("");
   }
 
   function openEdit(line: EstimateLineView) {
+    const next = draftFromLine(line);
     setEditingId(line.id);
-    setDraft(draftFromLine(line));
+    setDraft(next);
+    setInitialDraftSnapshot(JSON.stringify(next));
     setAutoDescription("");
     setFieldErrors({});
     setFormError("");
@@ -340,6 +369,7 @@ export function EstimateLines({
         return;
       }
       setDraft(null);
+      setInitialDraftSnapshot(null);
       setEditingId(null);
       setAutoDescription("");
       setFieldErrors({});
@@ -368,6 +398,19 @@ export function EstimateLines({
     } finally {
       setPending(false);
     }
+  }
+
+  function confirmRemoveLine(line: EstimateLineView) {
+    ask({
+      title: t("removeLineTitle"),
+      message: t("removeLineConfirm", { label: line.description }),
+      confirmLabel: t("removeLine"),
+      cancelLabel: t("cancel"),
+      destructive: true,
+      onConfirm: () => {
+        void removeLine(line.id);
+      },
+    });
   }
 
   const requirementLabel = (questionId: string | null) =>
@@ -401,9 +444,11 @@ export function EstimateLines({
     <section className="grid gap-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-sm font-medium">{t("estimate")}</h2>
-        <Button type="button" size="sm" onClick={openAdd}>
-          {t("addLine")}
-        </Button>
+        {lines.length > 0 ? (
+          <Button type="button" size="sm" onClick={openAdd}>
+            {t("addLine")}
+          </Button>
+        ) : null}
       </div>
       {differsFromApproved ? <p className="text-sm text-muted-foreground">{t("estimateChanged")}</p> : null}
       {lines.length === 0 ? (
@@ -470,7 +515,7 @@ export function EstimateLines({
                       <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => openEdit(line)}>
                         {t("editLine")}
                       </Button>
-                      <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => removeLine(line.id)}>
+                      <Button type="button" variant="destructive" size="sm" disabled={pending} onClick={() => confirmRemoveLine(line)}>
                         {t("removeLine")}
                       </Button>
                     </div>
@@ -491,8 +536,8 @@ export function EstimateLines({
           {formError}
         </p>
       ) : null}
-      <Dialog open={draft !== null} onOpenChange={(open) => { if (!open) closeDialog(); }}>
-        <DialogContent className="sm:max-w-xl" persistent>
+      <Dialog open={draft !== null} onOpenChange={(open) => { if (!open) requestCloseDialog(); }}>
+        <DialogContent className="sm:max-w-xl" persistent onEscapeKeyDown={() => requestCloseDialog()}>
           <DialogHeader>
             <DialogTitle>{editingId ? t("editLine") : t("addLine")}</DialogTitle>
           </DialogHeader>
@@ -746,7 +791,7 @@ export function EstimateLines({
             </form>
           ) : null}
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={pending} onClick={closeDialog}>
+            <Button type="button" variant="outline" disabled={pending} onClick={requestCloseDialog}>
               {t("cancel")}
             </Button>
             <Button type="submit" form={formId} disabled={pending || !draft}>
@@ -755,6 +800,7 @@ export function EstimateLines({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {confirm}
     </section>
   );
 }
