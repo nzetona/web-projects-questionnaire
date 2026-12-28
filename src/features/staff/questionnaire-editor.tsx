@@ -1449,13 +1449,13 @@ function QuestionsTable({
         <Table className="min-w-[860px]">
           <TableHeader>
             <TableRow className="bg-muted/30 hover:bg-muted/30">
-              <TableHead className="w-[28%]">{t("question")}</TableHead>
-              <TableHead>{concept}</TableHead>
-              <TableHead>{t("stepPlacement")}</TableHead>
-              <TableHead>{t("answerType")}</TableHead>
-              <TableHead>{t("requiredField")}</TableHead>
-              <TableHead>{t("conditions")}</TableHead>
-              <TableHead className="sticky end-0 bg-muted">{t("actions")}</TableHead>
+              <TableHead className="w-[22%] min-w-[200px]">{t("question")}</TableHead>
+              <TableHead className="min-w-[110px]">{concept}</TableHead>
+              <TableHead className="min-w-[160px]">{t("stepPlacement")}</TableHead>
+              <TableHead className="whitespace-nowrap">{t("answerType")}</TableHead>
+              <TableHead className="whitespace-nowrap">{t("requiredField")}</TableHead>
+              <TableHead className="min-w-[220px]">{t("conditions")}</TableHead>
+              <TableHead className="sticky end-0 w-px whitespace-nowrap bg-muted">{t("actions")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -1466,7 +1466,7 @@ function QuestionsTable({
               const orderIndex = orderingReady ? rows.findIndex((row) => row.id === item.id) : -1;
               return (
                 <TableRow key={item.id} className={rowClass}>
-                  <TableCell className={`w-[28%] whitespace-normal ${cellClass}`}>
+                  <TableCell className={`w-[22%] min-w-[200px] whitespace-normal ${cellClass}`}>
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="line-clamp-2 font-medium">{copy(item.label, locale) || item.id}</p>
                       {item.active === false ? (
@@ -1485,18 +1485,18 @@ function QuestionsTable({
                       </div>
                     )}
                   </TableCell>
-                  <TableCell className={`whitespace-normal ${cellClass}`}>
+                  <TableCell className={`min-w-[160px] whitespace-normal ${cellClass}`}>
                     {stepIds.size > 1
                       ? places.map((place) => (
                           <p key={`${place.scope}-${place.stepId}`}>{typeName(place.scope)} · {stepTitle(place.stepId)}</p>
                         ))
                       : places.map((place) => stepTitle(place.stepId)).join(", ")}
                   </TableCell>
-                  <TableCell className={cellClass}><Badge variant="outline">{answerTypeLabel(item.type, t)}</Badge></TableCell>
-                  <TableCell className={cellClass}>
+                  <TableCell className={`whitespace-nowrap ${cellClass}`}><Badge variant="outline">{answerTypeLabel(item.type, t)}</Badge></TableCell>
+                  <TableCell className={`whitespace-nowrap ${cellClass}`}>
                     <Badge variant={item.required ? "info" : "muted"}>{item.required ? t("requiredField") : t("optionalField")}</Badge>
                   </TableCell>
-                  <TableCell className={`max-w-56 whitespace-normal ${cellClass}`}>
+                  <TableCell className={`min-w-[220px] max-w-xs whitespace-normal ${cellClass}`}>
                     <ConditionCell
                       places={places}
                       names={names}
@@ -1506,7 +1506,7 @@ function QuestionsTable({
                       issue={conditionIssues.get(item.id)}
                     />
                   </TableCell>
-                  <TableCell className={`sticky end-0 bg-card group-hover:bg-muted ${cellClass}`}>
+                  <TableCell className={`sticky end-0 w-px whitespace-nowrap bg-card group-hover:bg-muted ${cellClass}`}>
                     <div className="flex items-center justify-end gap-1">
                       <Button
                         size="sm"
@@ -1646,30 +1646,30 @@ function HistoryTable({
       <Table className="min-w-[860px]">
         <TableHeader>
           <TableRow className="bg-muted/30 hover:bg-muted/30">
-            <TableHead>{t("versionNumber")}</TableHead>
-            <TableHead>{t("publishedAt")}</TableHead>
+            <TableHead className="whitespace-nowrap">{t("versionNumber")}</TableHead>
+            <TableHead className="whitespace-nowrap">{t("publishedAt")}</TableHead>
             <TableHead>{t("publishedBy")}</TableHead>
             <TableHead>{t("changeSummary")}</TableHead>
-            <TableHead className="sticky end-0 bg-muted">{t("actions")}</TableHead>
+            <TableHead className="sticky end-0 w-px whitespace-nowrap bg-muted">{t("actions")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {visible.map((version) => (
               <TableRow key={version.id} className={rowClass}>
-                <TableCell className={cellClass}>
+                <TableCell className={`whitespace-nowrap tabular-nums ${cellClass}`}>
                   <div className="flex items-center gap-2">
                     <span className="font-medium tabular-nums">{version.versionNumber}</span>
                     {version.live ? <Badge variant="success">{t("liveBadge")}</Badge> : null}
                   </div>
                 </TableCell>
-                <TableCell className={`tabular-nums ${cellClass}`}>
+                <TableCell className={`whitespace-nowrap tabular-nums ${cellClass}`}>
                   {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Dubai" }).format(new Date(version.createdAt))}
                 </TableCell>
                 <TableCell className={cellClass}>{version.publisherName ?? t("unknownPublisher")}</TableCell>
                 <TableCell className={`max-w-xs whitespace-normal ${cellClass}`}>
                   <p className="line-clamp-2">{version.changeSummary?.trim() ? version.changeSummary : t("noSummary")}</p>
                 </TableCell>
-                <TableCell className={`sticky end-0 bg-card group-hover:bg-muted ${cellClass}`}>
+                <TableCell className={`sticky end-0 w-px whitespace-nowrap bg-card group-hover:bg-muted ${cellClass}`}>
                   <div className="flex items-center justify-end gap-1">
                     <Button size="sm" variant="outline" onClick={() => onPreview(version)}>{t("previewVersion")}</Button>
                     <RowMenu>

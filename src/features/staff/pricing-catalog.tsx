@@ -509,24 +509,28 @@ export function PricingCatalog({
         <p className="mt-1 text-sm text-muted-foreground">{t("pricingCatalogHelp")}</p>
         <p className="text-sm text-muted-foreground">{t("catalogNotConnected")}</p>
       </div>
-      <div className="rounded-xl border bg-card p-4 shadow-sm">
-        <p className="text-sm font-medium">{t("defaultHourlyRate")}</p>
-        <p className="mt-1 max-w-xl text-sm text-muted-foreground">{t("defaultHourlyRateHelp")}</p>
-        <div className="mt-3 flex items-center gap-2">
-          <Input
-            className="w-28"
-            aria-label={t("defaultHourlyRate")}
-            aria-invalid={rateError || undefined}
-            aria-describedby={rateError && rateNotice ? rateErrorId : undefined}
-            value={rate}
-            inputMode="decimal"
-            onChange={(event) => {
-              setRate(event.target.value);
-              setRateNotice("");
-              setRateError(false);
-            }}
-          />
-          <Button variant="outline" onClick={saveRate} disabled={savingRate} aria-busy={savingRate || undefined}>{t("save")}</Button>
+      <div className="rounded-xl border bg-card px-4 py-3 shadow-sm">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">{t("defaultHourlyRate")}</p>
+            <p className="text-xs text-muted-foreground">{t("defaultHourlyRateHelp")}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Input
+              className="w-28 tabular-nums"
+              aria-label={t("defaultHourlyRate")}
+              aria-invalid={rateError || undefined}
+              aria-describedby={rateError && rateNotice ? rateErrorId : undefined}
+              value={rate}
+              inputMode="decimal"
+              onChange={(event) => {
+                setRate(event.target.value);
+                setRateNotice("");
+                setRateError(false);
+              }}
+            />
+            <Button variant="outline" size="sm" onClick={saveRate} disabled={savingRate} aria-busy={savingRate || undefined}>{t("save")}</Button>
+          </div>
         </div>
         {rateNotice ? (
           <p
@@ -537,16 +541,13 @@ export function PricingCatalog({
             {rateNotice}
           </p>
         ) : null}
-        {!hourlyRate ? <p className="mt-2 text-sm text-muted-foreground">{t("rateMissing")}</p> : null}
+        {!hourlyRate ? <p className="mt-2 text-xs text-muted-foreground">{t("rateMissing")}</p> : null}
       </div>
       {notice && !draft ? (
         <p className={noticeIsError ? "text-sm text-destructive" : "text-sm text-muted-foreground"} role={noticeIsError ? "alert" : "status"}>
           {notice}
         </p>
       ) : null}
-      <div className="flex justify-end">
-        <Button onClick={openCreate}>{t("addCatalogItem")}</Button>
-      </div>
       <RecordTable
         page={page}
         pageSize={pageSize}
@@ -556,6 +557,7 @@ export function PricingCatalog({
           setPageSize(size);
           setPage(1);
         }}
+        action={<Button size="sm" onClick={openCreate}>{t("addCatalogItem")}</Button>}
         filters={
           <>
             <Input
