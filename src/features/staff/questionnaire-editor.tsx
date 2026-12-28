@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { AlertTriangle, ChevronDown, ChevronUp, CircleHelp, MoreHorizontal, XIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -291,6 +291,8 @@ export function QuestionnaireEditor({
   const [dialogDirty, setDialogDirty] = useState(false);
   const [focusServiceId, setFocusServiceId] = useState<string | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const idPrefix = useId();
+  const publishErrorId = `${idPrefix}-publish-error`;
   const { ask, confirm } = useConfirmDialog();
 
   const definition = draft?.definition;
@@ -1020,8 +1022,8 @@ export function QuestionnaireEditor({
           />
         ) : null}
       </Dialog>
-      <Dialog open={publishOpen} onOpenChange={setPublishOpen}>
-        <DialogContent persistent className="sm:max-w-lg">
+      <Dialog open={publishOpen} onOpenChange={(open) => { if (!busy) setPublishOpen(open); }}>
+        <DialogContent persistent className="sm:max-w-lg" onEscapeKeyDown={() => { if (!busy) setPublishOpen(false); }}>
           <DialogHeader>
             <DialogTitle>{t("publishTitle")}</DialogTitle>
           </DialogHeader>
@@ -1039,16 +1041,25 @@ export function QuestionnaireEditor({
                 {t("changeSummary")}
                 <span className="text-destructive"> *</span>
               </span>
-              <Input value={summary} onChange={(event) => setSummary(event.target.value)} />
+              <Input
+                value={summary}
+                aria-invalid={publishIssues.length > 0 || undefined}
+                aria-describedby={publishIssues.length > 0 ? publishErrorId : undefined}
+                onChange={(event) => setSummary(event.target.value)}
+              />
             </Label>
-            {publishIssues.map((issue) => (
-              <button key={issue} type="button" className="text-start text-sm text-destructive" onClick={() => {
-                const match = definition.questions.find((item) => issue.includes(item.id));
-                setPublishOpen(false);
-                if (match) openQuestion(match);
-                else setTab("services");
-              }}>{issue}</button>
-            ))}
+            {publishIssues.length > 0 ? (
+              <div id={publishErrorId} role="alert" className="grid gap-1">
+                {publishIssues.map((issue) => (
+                  <button key={issue} type="button" className="text-start text-sm text-destructive" onClick={() => {
+                    const match = definition.questions.find((item) => issue.includes(item.id));
+                    setPublishOpen(false);
+                    if (match) openQuestion(match);
+                    else setTab("services");
+                  }}>{issue}</button>
+                ))}
+              </div>
+            ) : null}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPublishOpen(false)}>{t("cancel")}</Button>
@@ -1056,8 +1067,8 @@ export function QuestionnaireEditor({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <Dialog open={restoreConflict !== null} onOpenChange={(open) => { if (!open) setRestoreConflict(null); }}>
-        <DialogContent persistent className="sm:max-w-lg">
+      <Dialog open={restoreConflict !== null} onOpenChange={(open) => { if (!open && !busy) setRestoreConflict(null); }}>
+        <DialogContent persistent className="sm:max-w-lg" onEscapeKeyDown={() => { if (!busy) setRestoreConflict(null); }}>
           <DialogHeader>
             <DialogTitle>{t("restoreSlugConflictTitle")}</DialogTitle>
             <DialogDescription>{t("restoreSlugConflictBody")}</DialogDescription>
@@ -1071,6 +1082,8 @@ export function QuestionnaireEditor({
                 const reservedByOther = slugRecords.some(
                   (record) => record.slug === trimmed && record.serviceId !== item.serviceId,
                 );
+                const hasSlugError = invalidFormat || reservedByOther;
+                const slugErrorId = `${idPrefix}-restore-slug-${item.serviceId}-error`;
                 return (
                   <div key={item.serviceId} className="grid gap-2 rounded-lg border p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1098,7 +1111,8 @@ export function QuestionnaireEditor({
                       <Input
                         dir="ltr"
                         value={value}
-                        aria-invalid={invalidFormat || reservedByOther}
+                        aria-invalid={hasSlugError || undefined}
+                        aria-describedby={hasSlugError ? slugErrorId : undefined}
                         onChange={(event) => {
                           const nextVal = event.target.value;
                           setRestoreConflict((current) =>
@@ -1116,9 +1130,9 @@ export function QuestionnaireEditor({
                       />
                     </Label>
                     {invalidFormat ? (
-                      <p className="text-xs text-destructive">{t("serviceSlugInvalid")}</p>
+                      <p id={slugErrorId} className="text-xs text-destructive" role="alert">{t("serviceSlugInvalid")}</p>
                     ) : reservedByOther ? (
-                      <p className="text-xs text-destructive">{t("serviceSlugReserved")}</p>
+                      <p id={slugErrorId} className="text-xs text-destructive" role="alert">{t("serviceSlugReserved")}</p>
                     ) : null}
                   </div>
                 );
@@ -1630,7 +1644,7 @@ function HistoryTable({
       </Table>
     </RecordTable>
     <Dialog open={details !== undefined} onOpenChange={(open) => { if (!open) setDetailsId(null); }}>
-      <DialogContent persistent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("details")}</DialogTitle>
         </DialogHeader>

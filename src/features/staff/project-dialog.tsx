@@ -28,25 +28,34 @@ export function ProjectControls({
   const [ownerId, setOwnerId] = useState(row.ownerId ?? "unassigned");
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
+  const [isError, setIsError] = useState(false);
 
   async function saveProject() {
     setPending(true);
     setMessage("");
-    const response = await fetch(`/api/staff/submissions/${row.id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        stage,
-        ownerId: ownerId === "unassigned" ? null : ownerId,
-      }),
-    });
-    setPending(false);
-    if (!response.ok) {
-      setMessage(t("saveFailed"));
-      return;
+    setIsError(false);
+    try {
+      const response = await fetch(`/api/staff/submissions/${row.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          stage,
+          ownerId: ownerId === "unassigned" ? null : ownerId,
+        }),
+      });
+      if (!response.ok) {
+        setIsError(true);
+        setMessage(t("saveFailed"));
+        return;
+      }
+      setMessage(t("saved"));
+      router.refresh();
+    } catch {
+      setIsError(true);
+      setMessage(t("networkError"));
+    } finally {
+      setPending(false);
     }
-    setMessage(t("saved"));
-    router.refresh();
   }
 
   return (
@@ -85,7 +94,11 @@ export function ProjectControls({
         </label>
       </div>
       <div className="flex items-center justify-end gap-3">
-        {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
+        {message ? (
+          <p className={isError ? "text-sm text-destructive" : "text-sm text-muted-foreground"} role={isError ? "alert" : "status"}>
+            {message}
+          </p>
+        ) : null}
         <Button type="button" size="sm" disabled={pending} onClick={saveProject}>
           {t("save")}
         </Button>

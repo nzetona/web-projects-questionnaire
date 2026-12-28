@@ -106,6 +106,7 @@ function StaffFrame({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, setPending] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
   const urlQuery = searchParams.get("q") ?? "";
   const [prevUrlQuery, setPrevUrlQuery] = useState(urlQuery);
   const [query, setQuery] = useState(urlQuery);
@@ -165,9 +166,20 @@ function StaffFrame({
 
   async function signOut() {
     setPending(true);
-    await authClient.signOut();
-    router.push("/sign-in");
-    router.refresh();
+    setSignOutError("");
+    try {
+      const result = await authClient.signOut();
+      if (result && typeof result === "object" && "error" in result && result.error) {
+        setSignOutError(t("saveFailed"));
+        return;
+      }
+      router.push("/sign-in");
+      router.refresh();
+    } catch {
+      setSignOutError(t("networkError"));
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
@@ -290,7 +302,14 @@ function StaffFrame({
             <ThemeToggle />
           </div>
         </header>
-        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col p-6">{children}</div>
+        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col p-6">
+          {signOutError ? (
+            <p className="mb-4 text-sm text-destructive" role="alert">
+              {signOutError}
+            </p>
+          ) : null}
+          {children}
+        </div>
       </SidebarInset>
     </>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, ChevronDown, ChevronUp, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -44,11 +44,13 @@ function Field({
   label,
   required,
   error,
+  errorId,
   children,
 }: {
   label: string;
   required?: boolean;
   error?: string;
+  errorId?: string;
   children: ReactNode;
 }) {
   return (
@@ -58,7 +60,11 @@ function Field({
         {required ? <span className="text-destructive"> *</span> : null}
       </span>
       {children}
-      {error ? <span className="text-sm text-destructive">{error}</span> : null}
+      {error ? (
+        <span id={errorId} className="text-sm text-destructive" role="alert">
+          {error}
+        </span>
+      ) : null}
     </label>
   );
 }
@@ -266,6 +272,7 @@ export function QuestionDialog({
   onOpenService?: (serviceId: string) => void;
 }) {
   const t = useTranslations("staff");
+  const idPrefix = useId();
   const { ask, confirm } = useConfirmDialog();
   const [issues, setIssues] = useState<Issue[]>([]);
   const [copied, setCopied] = useState(false);
@@ -273,6 +280,7 @@ export function QuestionDialog({
   const locked = question.id === definition.systemBindings.serviceQuestionId || question.id === definition.systemBindings.contactNameQuestionId || question.id === definition.systemBindings.contactEmailQuestionId;
   const tabs: DialogTab[] = ["content", "answer", "placement", "conditions"];
   const error = (field: string) => issues.find((issue) => issue.tab === dialogTab && issue.field === field)?.message;
+  const errorId = (field: string) => `${idPrefix}-err-${field}`;
   const effectiveDefinition: QuestionnaireV2 = {
     ...definition,
     questions: definition.questions.some((item) => item.id === question.id)
@@ -349,7 +357,7 @@ export function QuestionDialog({
 
   return (
     <>
-    <DialogContent persistent className="flex max-h-[85vh] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+    <DialogContent persistent onEscapeKeyDown={() => onCancel()} className="flex max-h-[85vh] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
       <DialogHeader className="border-b px-6 py-4 pe-12">
         <DialogTitle>{title}</DialogTitle>
       </DialogHeader>
@@ -374,17 +382,39 @@ export function QuestionDialog({
                 </Button>
               </div>
             </div>
-            <Field label={t("questionTextEnglish")} required error={error("en")}>
-              <Textarea value={question.label.en} onChange={(event) => onQuestion({ ...question, label: { ...question.label, en: event.target.value } })} />
+            <Field label={t("questionTextEnglish")} required error={error("en")} errorId={errorId("en")}>
+              <Textarea
+                value={question.label.en}
+                aria-invalid={Boolean(error("en")) || undefined}
+                aria-describedby={error("en") ? errorId("en") : undefined}
+                onChange={(event) => onQuestion({ ...question, label: { ...question.label, en: event.target.value } })}
+              />
             </Field>
-            <Field label={t("questionTextArabic")} required error={error("ar")}>
-              <Textarea dir="rtl" value={question.label.ar} onChange={(event) => onQuestion({ ...question, label: { ...question.label, ar: event.target.value } })} />
+            <Field label={t("questionTextArabic")} required error={error("ar")} errorId={errorId("ar")}>
+              <Textarea
+                dir="rtl"
+                value={question.label.ar}
+                aria-invalid={Boolean(error("ar")) || undefined}
+                aria-describedby={error("ar") ? errorId("ar") : undefined}
+                onChange={(event) => onQuestion({ ...question, label: { ...question.label, ar: event.target.value } })}
+              />
             </Field>
-            <Field label={t("helpTextEnglish")} error={error("help")}>
-              <Textarea value={question.help?.en ?? ""} onChange={(event) => onQuestion({ ...question, help: { en: event.target.value, ar: question.help?.ar ?? "" } })} />
+            <Field label={t("helpTextEnglish")} error={error("help")} errorId={errorId("help")}>
+              <Textarea
+                value={question.help?.en ?? ""}
+                aria-invalid={Boolean(error("help")) || undefined}
+                aria-describedby={error("help") ? errorId("help") : undefined}
+                onChange={(event) => onQuestion({ ...question, help: { en: event.target.value, ar: question.help?.ar ?? "" } })}
+              />
             </Field>
             <Field label={t("helpTextArabic")}>
-              <Textarea dir="rtl" value={question.help?.ar ?? ""} onChange={(event) => onQuestion({ ...question, help: { en: question.help?.en ?? "", ar: event.target.value } })} />
+              <Textarea
+                dir="rtl"
+                value={question.help?.ar ?? ""}
+                aria-invalid={Boolean(error("help")) || undefined}
+                aria-describedby={error("help") ? errorId("help") : undefined}
+                onChange={(event) => onQuestion({ ...question, help: { en: question.help?.en ?? "", ar: event.target.value } })}
+              />
             </Field>
           </div>
         ) : null}
@@ -439,6 +469,8 @@ function AnswerSettings({
   onManageTypes: () => void;
 }) {
   const t = useTranslations("staff");
+  const idPrefix = useId();
+  const errorId = (field: string) => `${idPrefix}-${field}-error`;
   const concept = copy(definition.serviceLabel, locale);
   const types: QuestionType[] = ["single_choice_cards", "single_choice", "multi_choice", "short_text", "long_text", "url", "url_list", "email", "phone"];
   const isEligible = isQuestionEligibleForRules(question, definition);
@@ -446,17 +478,25 @@ function AnswerSettings({
   const [showBlocked, setShowBlocked] = useState(false);
   return (
     <div className="grid gap-4">
-      <Field label={t("answerType")} error={error("type")}>
+      <Field label={t("answerType")} error={error("type")} errorId={errorId("type")}>
         <OptionSelect
           label={t("answerType")}
           className="w-full"
           value={question.type}
+          ariaInvalid={Boolean(error("type"))}
+          ariaDescribedBy={error("type") ? errorId("type") : undefined}
           onValueChange={(value) => onType(value as QuestionType)}
           options={types.map((type) => ({ value: type, label: answerTypeName(type, t) }))}
         />
       </Field>
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={question.required} onChange={(event) => onQuestion({ ...question, required: event.target.checked })} />
+        <input
+          type="checkbox"
+          checked={question.required}
+          aria-invalid={Boolean(error("required")) || undefined}
+          aria-describedby={error("required") ? errorId("required") : undefined}
+          onChange={(event) => onQuestion({ ...question, required: event.target.checked })}
+        />
         {t("requiredField")}
       </label>
       <label className="flex items-center gap-2 text-sm">
@@ -472,6 +512,8 @@ function AnswerSettings({
           <input
             type="checkbox"
             checked={isEligible}
+            aria-invalid={Boolean(error("eligibleForEstimateRules")) || undefined}
+            aria-describedby={(showBlocked || error("eligibleForEstimateRules")) && referencingRules.length > 0 ? errorId("eligible") : undefined}
             onChange={(event) => {
               if (!event.target.checked) {
                 if (referencingRules.length > 0) {
@@ -490,7 +532,7 @@ function AnswerSettings({
         </label>
         <p className="text-xs text-muted-foreground ms-6">{t("useInEstimateRulesHelp")}</p>
         {(showBlocked || error("eligibleForEstimateRules")) && referencingRules.length > 0 ? (
-          <div className="ms-6 mt-1 rounded-md border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive">
+          <div id={errorId("eligible")} role="alert" className="ms-6 mt-1 rounded-md border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive">
             <p className="font-medium">{t("cannotDisableEligibleRules")}</p>
             <p className="mt-1 font-semibold">{t("referencingRulesTitle")}</p>
             <ul className="mt-1 list-disc list-inside space-y-0.5">
@@ -507,7 +549,7 @@ function AnswerSettings({
           </div>
         ) : null}
       </div>
-      {error("required") ? <p className="text-sm text-destructive">{error("required")}</p> : null}
+      {error("required") ? <p id={errorId("required")} role="alert" className="text-sm text-destructive">{error("required")}</p> : null}
       {limitNote(question.type, t) ? <p className="text-sm text-muted-foreground">{limitNote(question.type, t)}</p> : null}
       {selector ? (
         <div className="grid gap-2 rounded-lg border p-3">
@@ -521,8 +563,15 @@ function AnswerSettings({
         </div>
       ) : null}
       {question.type === "multi_choice" ? (
-        <Field label={t("selectionLimit")} error={error("limit")}>
-          <Input type="number" min={1} value={question.maxNormal ?? ""} onChange={(event) => onQuestion({ ...question, maxNormal: event.target.value === "" ? undefined : Number(event.target.value) })} />
+        <Field label={t("selectionLimit")} error={error("limit")} errorId={errorId("limit")}>
+          <Input
+            type="number"
+            min={1}
+            value={question.maxNormal ?? ""}
+            aria-invalid={Boolean(error("limit")) || undefined}
+            aria-describedby={error("limit") ? errorId("limit") : undefined}
+            onChange={(event) => onQuestion({ ...question, maxNormal: event.target.value === "" ? undefined : Number(event.target.value) })}
+          />
         </Field>
       ) : null}
       {choiceType(question.type) && !selector ? <ChoiceEditor definition={definition} question={question} error={error} onChange={onQuestion} /> : null}
@@ -542,25 +591,39 @@ function ChoiceEditor({
   onChange: (question: QuestionDefinition) => void;
 }) {
   const t = useTranslations("staff");
+  const idPrefix = useId();
   const options = question.options ?? [];
   function update(next: typeof options) {
     onChange({ ...question, options: next });
   }
   return (
     <div className="grid gap-3">
-      {error("options") ? <p className="text-sm text-destructive">{error("options")}</p> : null}
+      {error("options") ? <p role="alert" className="text-sm text-destructive">{error("options")}</p> : null}
       {options.map((option, index) => {
         const references = referencingQuestions(definition, question.id, option.value);
+        const optionError = error(`option-${index}`);
+        const optionErrorId = `${idPrefix}-option-${index}-error`;
         return (
           <div key={option.value} className="grid gap-3 rounded-lg border p-3">
             <Field label={t("optionId")}>
               <Input dir="ltr" className="text-start" value={option.value} readOnly />
             </Field>
-            <Field label={t("optionEnglish")} required error={error(`option-${index}`)}>
-              <Input value={option.label.en} onChange={(event) => update(options.map((item, itemIndex) => itemIndex === index ? { ...item, label: { ...item.label, en: event.target.value } } : item))} />
+            <Field label={t("optionEnglish")} required error={optionError} errorId={optionErrorId}>
+              <Input
+                value={option.label.en}
+                aria-invalid={Boolean(optionError) || undefined}
+                aria-describedby={optionError ? optionErrorId : undefined}
+                onChange={(event) => update(options.map((item, itemIndex) => itemIndex === index ? { ...item, label: { ...item.label, en: event.target.value } } : item))}
+              />
             </Field>
             <Field label={t("optionArabic")} required>
-              <Input dir="rtl" value={option.label.ar} onChange={(event) => update(options.map((item, itemIndex) => itemIndex === index ? { ...item, label: { ...item.label, ar: event.target.value } } : item))} />
+              <Input
+                dir="rtl"
+                value={option.label.ar}
+                aria-invalid={Boolean(optionError) || undefined}
+                aria-describedby={optionError ? optionErrorId : undefined}
+                onChange={(event) => update(options.map((item, itemIndex) => itemIndex === index ? { ...item, label: { ...item.label, ar: event.target.value } } : item))}
+              />
             </Field>
             {question.type === "multi_choice" ? (
               <label className="flex items-center gap-2 text-sm">
@@ -621,6 +684,8 @@ function PlacementSettings({
   onOpenService?: (serviceId: string) => void;
 }) {
   const t = useTranslations("staff");
+  const idPrefix = useId();
+  const placementErrorId = `${idPrefix}-placement-error`;
   const concept = copy(definition.serviceLabel, locale);
   const current = placements[0];
   const shared = current ? current.scope === "initial" || current.scope === "terminal" : false;
@@ -636,7 +701,7 @@ function PlacementSettings({
   return (
     <div className="grid gap-4">
       <p className="text-sm text-muted-foreground">{t("ownedPlacementHelp", { label: concept })}</p>
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p id={placementErrorId} role="alert" className="text-sm text-destructive">{error}</p> : null}
       {!shared && service && step ? (
         <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm">
           {copy(service.label, locale)}
@@ -650,6 +715,8 @@ function PlacementSettings({
             className="w-full"
             disabled={locked}
             value={current?.stepId ?? ""}
+            ariaInvalid={Boolean(error)}
+            ariaDescribedBy={error ? placementErrorId : undefined}
             onValueChange={(stepId) => {
               const scope = definition.sharedLayout.initial.some((entry) => entry.stepId === stepId) ? "initial" : "terminal";
               onChange([{ scope, stepId, visibleWhen: current?.visibleWhen ?? { op: "always" } }]);
@@ -668,6 +735,8 @@ function PlacementSettings({
               className="w-full"
               disabled={locked}
               value={serviceId || "none"}
+              ariaInvalid={Boolean(error)}
+              ariaDescribedBy={error ? placementErrorId : undefined}
               onValueChange={(nextValue) => {
                 const nextServiceId = nextValue === "none" ? "" : nextValue;
                 if (!nextServiceId) {
@@ -697,6 +766,8 @@ function PlacementSettings({
               className="w-full"
               disabled={locked || !serviceId || availableSteps.length === 0}
               value={current?.stepId || "none"}
+              ariaInvalid={Boolean(error)}
+              ariaDescribedBy={error ? placementErrorId : undefined}
               onValueChange={(nextValue) => {
                 const nextStepId = nextValue === "none" ? "" : nextValue;
                 onChange([
@@ -765,6 +836,7 @@ function ConditionSettings({
   onQuestion: (question: QuestionDefinition) => void;
 }) {
   const t = useTranslations("staff");
+  const idPrefix = useId();
   function title(scope: string, stepId: string) {
     const step = definition.steps.find((item) => item.id === stepId);
     const type = definition.services.find((item) => item.id === scope);
@@ -823,7 +895,7 @@ function ConditionSettings({
             {builder.mode === "always" ? <p className="text-sm text-muted-foreground">{locked ? t("protectedAlways") : t("showAlways")}</p> : (
               <RuleList definition={definition} locale={locale} builder={builder} sources={earlier} onChange={(next) => update(index, writeBuilder(next))} />
             )}
-            {error(place.scope) ? <p className="text-sm text-destructive">{error(place.scope)}</p> : null}
+            {error(place.scope) ? <p id={`${idPrefix}-cond-${place.scope}-error`} role="alert" className="text-sm text-destructive">{error(place.scope)}</p> : null}
           </div>
         );
       })}
@@ -851,6 +923,8 @@ function ConditionSettings({
             <Field label={t("englishDescription")}>
               <Input
                 value={question.notice.text.en}
+                aria-invalid={Boolean(error("notice")) || undefined}
+                aria-describedby={error("notice") ? `${idPrefix}-notice-error` : undefined}
                 onChange={(event) =>
                   onQuestion({
                     ...question,
@@ -863,6 +937,8 @@ function ConditionSettings({
               <Input
                 dir="rtl"
                 value={question.notice.text.ar}
+                aria-invalid={Boolean(error("notice")) || undefined}
+                aria-describedby={error("notice") ? `${idPrefix}-notice-error` : undefined}
                 onChange={(event) =>
                   onQuestion({
                     ...question,
@@ -931,7 +1007,7 @@ function ConditionSettings({
               }
             />
           )}
-          {error("notice") ? <p className="text-sm text-destructive">{error("notice")}</p> : null}
+          {error("notice") ? <p id={`${idPrefix}-notice-error`} role="alert" className="text-sm text-destructive">{error("notice")}</p> : null}
         </div>
       ) : null}
     </div>

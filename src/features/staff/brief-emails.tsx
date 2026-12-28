@@ -52,34 +52,39 @@ export function BriefEmailJobs({
   async function retryJob(jobId: string, providerNotAccepted = false, dispatchAbandoned = false) {
     setPending(true);
     setMessage("");
-    const response = await fetch(`/api/staff/submissions/${projectId}/brief-emails/${jobId}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ providerNotAccepted, dispatchAbandoned }),
-    });
-    const body = (await response.json().catch(() => null)) as { error?: string } | null;
-    setPending(false);
-    if (body?.error === "dispatch_active") {
-      confirmUncertainSend(jobId, true);
-      return;
+    try {
+      const response = await fetch(`/api/staff/submissions/${projectId}/brief-emails/${jobId}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ providerNotAccepted, dispatchAbandoned }),
+      });
+      const body = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (body?.error === "dispatch_active") {
+        confirmUncertainSend(jobId, true);
+        return;
+      }
+      if (body?.error === "confirmation_required") {
+        confirmUncertainSend(jobId, false);
+        return;
+      }
+      if (body?.error === "disabled") {
+        setMessage(t("emailDisabled"));
+        return;
+      }
+      if (body?.error === "unavailable") {
+        setMessage(t("emailUnavailable"));
+        return;
+      }
+      if (!response.ok) {
+        setMessage(t("saveFailed"));
+        return;
+      }
+      router.refresh();
+    } catch {
+      setMessage(t("networkError"));
+    } finally {
+      setPending(false);
     }
-    if (body?.error === "confirmation_required") {
-      confirmUncertainSend(jobId, false);
-      return;
-    }
-    if (body?.error === "disabled") {
-      setMessage(t("emailDisabled"));
-      return;
-    }
-    if (body?.error === "unavailable") {
-      setMessage(t("emailUnavailable"));
-      return;
-    }
-    if (!response.ok) {
-      setMessage(t("saveFailed"));
-      return;
-    }
-    router.refresh();
   }
 
   return (
@@ -122,7 +127,11 @@ export function BriefEmailJobs({
           );
         })}
       </ul>
-      {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
+      {message ? (
+        <p className="text-sm text-destructive" role="alert">
+          {message}
+        </p>
+      ) : null}
       {confirm}
     </section>
   );

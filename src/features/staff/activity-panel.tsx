@@ -83,18 +83,23 @@ export function ActivityPanel({
     if (!body) return;
     setPending(true);
     setMessage("");
-    const response = await fetch(`/api/staff/submissions/${projectId}/notes`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ body }),
-    });
-    setPending(false);
-    if (!response.ok) {
-      setMessage(t("saveFailed"));
-      return;
+    try {
+      const response = await fetch(`/api/staff/submissions/${projectId}/notes`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ body }),
+      });
+      if (!response.ok) {
+        setMessage(t("saveFailed"));
+        return;
+      }
+      setDraft("");
+      router.refresh();
+    } catch {
+      setMessage(t("networkError"));
+    } finally {
+      setPending(false);
     }
-    setDraft("");
-    router.refresh();
   }
 
   return (
@@ -122,7 +127,11 @@ export function ActivityPanel({
             />
           </label>
           <div className="flex items-center justify-end gap-3">
-            {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
+            {message ? (
+              <p className="text-sm text-destructive" role="alert">
+                {message}
+              </p>
+            ) : null}
             <Button type="button" variant="outline" size="sm" disabled={pending} onClick={addNote}>
               {t("addNote")}
             </Button>

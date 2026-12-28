@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { EstimateLineView, PartyTotals } from "@/features/estimates/money";
@@ -100,9 +100,37 @@ export function ProjectScreen({
   };
 }) {
   const t = useTranslations("staff");
+  const isRtl = useLocale() === "ar";
+  const tabsId = useId();
+  const tabRefs = useRef<Partial<Record<ProjectTab, HTMLButtonElement | null>>>({});
   const [tab, setTab] = useState<ProjectTab>("brief");
   const [copied, setCopied] = useState(false);
   const requirements = brief.flatMap((step) => step.answers);
+
+  function handleTabKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    const currentIndex = tabs.indexOf(tab);
+    let nextIndex = -1;
+    if (event.key === "ArrowRight") {
+      nextIndex = isRtl
+        ? (currentIndex - 1 + tabs.length) % tabs.length
+        : (currentIndex + 1) % tabs.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = isRtl
+        ? (currentIndex + 1) % tabs.length
+        : (currentIndex - 1 + tabs.length) % tabs.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = tabs.length - 1;
+    } else {
+      return;
+    }
+    event.preventDefault();
+    const nextTab = tabs[nextIndex];
+    if (!nextTab) return;
+    setTab(nextTab);
+    tabRefs.current[nextTab]?.focus();
+  }
 
   function stageLabel(stage: InboxStage) {
     return t(stageMessage[stage]);
@@ -145,13 +173,17 @@ export function ProjectScreen({
       </dl>
       {viewerIsAdmin ? <ProjectControls row={project} owners={owners} stageLabel={stageLabel} /> : null}
       <BriefEmailJobs projectId={project.id} jobs={briefJobs} viewerIsAdmin={viewerIsAdmin} />
-      <div className="flex flex-wrap gap-1" role="tablist">
+      <div className="flex flex-wrap gap-1" role="tablist" onKeyDown={handleTabKeyDown}>
         {tabs.map((item) => (
           <Button
             key={item}
+            ref={(el) => { tabRefs.current[item] = el; }}
+            id={`${tabsId}-tab-${item}`}
             type="button"
             role="tab"
             aria-selected={tab === item}
+            aria-controls={`${tabsId}-panel-${item}`}
+            tabIndex={tab === item ? 0 : -1}
             variant={tab === item ? "default" : "outline"}
             size="sm"
             onClick={() => setTab(item)}
@@ -160,41 +192,48 @@ export function ProjectScreen({
           </Button>
         ))}
       </div>
-      {tab === "brief" ? <BriefAnswers groups={brief} /> : null}
-      {tab === "estimate" ? (
-        <>
-          <PricingReview
+      <div
+        role="tabpanel"
+        id={`${tabsId}-panel-${tab}`}
+        aria-labelledby={`${tabsId}-tab-${tab}`}
+        className="grid gap-4"
+      >
+        {tab === "brief" ? <BriefAnswers groups={brief} /> : null}
+        {tab === "estimate" ? (
+          <>
+            <PricingReview
+              projectId={project.id}
+              generation={assessment.generation}
+              findings={assessment.findings}
+              diff={assessment.diff}
+              stamp={assessment.stamp}
+            />
+            <EstimateLines
+              projectId={project.id}
+              lines={lines}
+              totals={totals}
+              differsFromApproved={differsFromApproved}
+              requirements={requirements}
+              catalog={catalog}
+            />
+          </>
+        ) : null}
+        {tab === "proposals" ? (
+          <ProposalRevisions
             projectId={project.id}
-            generation={assessment.generation}
-            findings={assessment.findings}
-            diff={assessment.diff}
-            stamp={assessment.stamp}
+            revisions={revisions}
+            jobs={jobs}
+            recipient={project.contactEmail}
+            viewerIsAdmin={viewerIsAdmin}
+            estimateChanged={differsFromApproved}
+            lineCount={lines.length}
+            visibleLineCount={lines.filter((line) => line.showOnProposal).length}
           />
-          <EstimateLines
-            projectId={project.id}
-            lines={lines}
-            totals={totals}
-            differsFromApproved={differsFromApproved}
-            requirements={requirements}
-            catalog={catalog}
-          />
-        </>
-      ) : null}
-      {tab === "proposals" ? (
-        <ProposalRevisions
-          projectId={project.id}
-          revisions={revisions}
-          jobs={jobs}
-          recipient={project.contactEmail}
-          viewerIsAdmin={viewerIsAdmin}
-          estimateChanged={differsFromApproved}
-          lineCount={lines.length}
-          visibleLineCount={lines.filter((line) => line.showOnProposal).length}
-        />
-      ) : null}
-      {tab === "activity" ? (
-        <ActivityPanel projectId={project.id} items={activity} viewerIsAdmin={viewerIsAdmin} stageLabel={stageLabel} />
-      ) : null}
+        ) : null}
+        {tab === "activity" ? (
+          <ActivityPanel projectId={project.id} items={activity} viewerIsAdmin={viewerIsAdmin} stageLabel={stageLabel} />
+        ) : null}
+      </div>
       <div>
         <Button variant="ghost" size="sm" asChild>
           <Link href="/staff">{t("backToInbox")}</Link>
