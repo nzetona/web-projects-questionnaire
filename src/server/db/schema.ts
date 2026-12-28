@@ -320,6 +320,8 @@ export const authRateLimit = mysqlTable("auth_rate_limit", {
   attempts: int("attempts").notNull(),
 });
 
+// Legacy table created in 0005_password_reset.sql and replaced by account_token in 0012_account_access.sql.
+// Retained because no migration drops it and tests/password-reset.test.ts asserts it stays empty.
 export const passwordReset = mysqlTable("password_reset", {
   id: varchar("id", { length: 36 }).primaryKey(),
   userId: varchar("user_id", { length: 36 })

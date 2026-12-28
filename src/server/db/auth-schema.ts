@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, index, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { boolean, check, datetime, index, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
 
 // Reviewed Better Auth 1.7.16 MySQL output. Primary keys and user foreign keys
 // stay varchar(36). The generated role column was text; it is varchar(32) here.
@@ -17,8 +17,8 @@ export const user = mysqlTable(
     role: varchar("role", { length: 32 }).default("staff").notNull(),
     status: varchar("status", { length: 16 }).default("active").notNull(),
     deactivatedAt: timestamp("deactivated_at", { fsp: 3 }),
-    activatedAt: timestamp("activated_at", { fsp: 3 }),
-    lastLoginAt: timestamp("last_login_at", { fsp: 3 }),
+    activatedAt: datetime("activated_at", { mode: "date", fsp: 3 }),
+    lastLoginAt: datetime("last_login_at", { mode: "date", fsp: 3 }),
     pendingEmail: varchar("pending_email", { length: 255 }),
   },
   (table) => [
