@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -204,7 +205,18 @@ export function ProposalRevisions({
         <p className="text-sm text-muted-foreground">{lineCount === 0 ? t("proposalEmpty") : t("proposalHidden")}</p>
       ) : null}
       {revisions.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("noRevisions")}</p>
+        <div className="grid gap-3 rounded-lg border border-dashed bg-muted/30 p-4">
+          <p className="text-sm font-medium">{t("noRevisions")}</p>
+          <ol className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            {(["proposalStepDraft", "proposalStepApproval", "proposalStepSent"] as const).map((key, index) => (
+              <li key={key} className="flex items-center gap-2">
+                {index > 0 ? <ArrowRight className="size-4 rtl:rotate-180" aria-hidden="true" /> : null}
+                <span className="rounded-md border bg-card px-2 py-0.5 text-foreground">{t(key)}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="text-xs text-muted-foreground">{t("proposalWorkflowHint")}</p>
+        </div>
       ) : (
         <ul className="grid gap-3">
           {revisions.map((revision) => {

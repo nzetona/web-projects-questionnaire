@@ -441,7 +441,7 @@ export function EstimateLines({
   })();
 
   return (
-    <section className="grid gap-4">
+    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-sm font-medium">{t("estimate")}</h2>
         {lines.length > 0 ? (
@@ -459,19 +459,15 @@ export function EstimateLines({
           </Button>
         </div>
       ) : (
-        <div className="rounded-xl border bg-card">
+        <div className="w-full min-w-0 overflow-x-auto rounded-xl border bg-card">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>{t("lineDescription")}</TableHead>
-                <TableHead>{t("pricingMethod")}</TableHead>
-                <TableHead>{t("hoursColumn")}</TableHead>
-                <TableHead>{t("rateColumn")}</TableHead>
+                <TableHead>{t("colPricing")}</TableHead>
                 <TableHead>{t("lineAmount")}</TableHead>
-                <TableHead>{t("billingFrequency")}</TableHead>
-                <TableHead>{t("billingParty")}</TableHead>
-                <TableHead>{t("showOnProposal")}</TableHead>
-                <TableHead>{t("actions")}</TableHead>
+                <TableHead>{t("colBilling")}</TableHead>
+                <TableHead className="w-px"><span className="sr-only">{t("actions")}</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -479,8 +475,8 @@ export function EstimateLines({
                 const linkedCatalogItem = line.catalogItemId ? catalog.find((c) => c.id === line.catalogItemId) : null;
                 return (
                 <TableRow key={line.id}>
-                  <TableCell>
-                    <div className="grid gap-1">
+                  <TableCell className="min-w-0 whitespace-normal">
+                    <div className="grid min-w-0 gap-1">
                       <span className="flex flex-wrap items-center gap-2">
                         {line.description}
                         {line.origin === "generated" ? <Badge variant="secondary">{t("generatedLine")}</Badge> : null}
@@ -503,17 +499,41 @@ export function EstimateLines({
                       ) : null}
                     </div>
                   </TableCell>
-                  <TableCell>{line.pricingMethod === "hourly" ? t("pricingHourly") : t("pricingFixed")}</TableCell>
-                  <TableCell className="tabular-nums">{line.hours ?? "—"}</TableCell>
-                  <TableCell className="tabular-nums">{line.hourlyRate ? formatAed(line.hourlyRate) : "—"}</TableCell>
-                  <TableCell className="tabular-nums">{formatAed(line.amount)}</TableCell>
-                  <TableCell>{t(frequencyMessage[line.billingFrequency])}</TableCell>
-                  <TableCell>{t(partyMessage[line.billingParty])}</TableCell>
-                  <TableCell>{line.showOnProposal ? t("visibleOnProposal") : t("hiddenFromProposal")}</TableCell>
-                  <TableCell>
+                  <TableCell className="align-top">
+                    <div className="grid gap-0.5">
+                      <span>{line.pricingMethod === "hourly" ? t("pricingHourly") : t("pricingFixed")}</span>
+                      {line.hours || line.hourlyRate ? (
+                        <span className="text-xs tabular-nums text-muted-foreground" dir="ltr">
+                          {line.hours ?? "—"} × {line.hourlyRate ? formatAed(line.hourlyRate) : "—"}
+                        </span>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                  <TableCell className="align-top">
+                    <div className="grid gap-0.5">
+                      <span className="whitespace-nowrap font-medium tabular-nums">{formatAed(line.amount)}</span>
+                      <span className="text-xs text-muted-foreground">{t(frequencyMessage[line.billingFrequency])}</span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="align-top">
+                    <div className="grid gap-0.5">
+                      <span>{t(partyMessage[line.billingParty])}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {line.showOnProposal ? t("visibleOnProposal") : t("hiddenFromProposal")}
+                      </span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="w-px whitespace-nowrap align-top">
                     <div className="flex gap-1">
-                      <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => openEdit(line)}>
-                        {t("editLine")}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={pending}
+                        aria-label={`${t("editLine")}: ${line.description}`}
+                        onClick={() => openEdit(line)}
+                      >
+                        {t("edit")}
                       </Button>
                       <Button type="button" variant="destructive-outline" size="sm" disabled={pending} onClick={() => confirmRemoveLine(line)}>
                         {t("removeLine")}
@@ -527,7 +547,7 @@ export function EstimateLines({
           </Table>
         </div>
       )}
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
         <TotalGroup title={t("totalsEffective")} amounts={totals.effective} labelFor={(frequency) => t(frequencyMessage[frequency])} />
         <TotalGroup title={t("totalsProvider")} amounts={totals.provider} labelFor={(frequency) => t(frequencyMessage[frequency])} />
       </div>
@@ -815,12 +835,16 @@ function TotalGroup({
   labelFor: (frequency: BillingFrequency) => string;
 }) {
   return (
-    <div className="grid gap-1 rounded-xl border bg-card p-4">
-      <h3 className="text-sm font-medium">{title}</h3>
+    <div className="grid min-w-0 content-start gap-2 rounded-xl border bg-card p-4 shadow-sm">
+      <h3 className="border-b pb-2 text-sm font-semibold">{title}</h3>
       {(["once", "monthly", "yearly"] as const).map((frequency) => (
-        <p key={frequency} className="flex justify-between gap-4 text-sm">
+        <p key={frequency} className="flex items-baseline justify-between gap-4 text-sm">
           <span className="text-muted-foreground">{labelFor(frequency)}</span>
-          <span className="tabular-nums">{formatAed(amounts[frequency])}</span>
+          <span
+            className={`text-base tabular-nums ${Number(amounts[frequency]) > 0 ? "font-semibold" : "text-muted-foreground"}`}
+          >
+            {formatAed(amounts[frequency])}
+          </span>
         </p>
       ))}
     </div>

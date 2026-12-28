@@ -68,9 +68,9 @@ export function ActivityPanel({
     if (item.kind === "estimate_generated") {
       return item.detail.body === "no_rules"
         ? t("activityNoRules", { name: item.actorName ? name : t("systemActor") })
-        : t("activityEstimateGenerated", { name: item.actorName ? name : t("systemActor"), count: item.detail.body ?? "0" });
+        : t("activityEstimateGenerated", { name: item.actorName ? name : t("systemActor"), count: Number(item.detail.body ?? "0") || 0 });
     }
-    if (item.kind === "estimate_regenerated") return t("activityEstimateRegenerated", { name, count: item.detail.body ?? "0" });
+    if (item.kind === "estimate_regenerated") return t("activityEstimateRegenerated", { name, count: Number(item.detail.body ?? "0") || 0 });
     if (item.kind === "estimate_line_added") return t("activityLineAdded", { name, body: item.detail.body ?? "" });
     if (item.kind === "estimate_overridden") return t("activityLineOverridden", { name, body: item.detail.body ?? "" });
     if (item.kind === "estimate_line_removed") return t("activityLineRemoved", { name, body: item.detail.body ?? "" });
@@ -105,17 +105,29 @@ export function ActivityPanel({
   return (
     <section className="grid gap-4">
       {items.length === 0 ? <p className="text-sm text-muted-foreground">{t("noActivity")}</p> : null}
-      <ul className="grid gap-2">
+      <ol className="relative grid gap-0 border-s ms-2">
         {items.map((item) => (
-          <li key={item.id} className="rounded-xl border bg-card px-4 py-3 text-sm">
-            <p>{sentence(item)}</p>
-            {item.kind === "note" && item.detail.body ? <p className="mt-1">{item.detail.body}</p> : null}
-            <p className="mt-1 text-xs text-muted-foreground">
-              {person(item.actorName)} · {formatDate(item.at)}
-            </p>
+          <li key={item.id} className="relative grid gap-1 pb-5 ps-5 text-sm last:pb-0">
+            <span
+              className="absolute -start-[5px] top-1.5 size-2 rounded-full border border-background bg-muted-foreground/60"
+              aria-hidden="true"
+            />
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+              <p className="min-w-0 flex-1 basis-64">{sentence(item)}</p>
+              <time
+                dateTime={item.at}
+                className="shrink-0 text-xs tabular-nums text-muted-foreground"
+              >
+                {formatDate(item.at)}
+              </time>
+            </div>
+            {item.kind === "note" && item.detail.body ? (
+              <p className="rounded-lg border bg-card px-3 py-2 [overflow-wrap:anywhere]">{item.detail.body}</p>
+            ) : null}
+            <p className="text-xs text-muted-foreground">{person(item.actorName)}</p>
           </li>
         ))}
-      </ul>
+      </ol>
       {viewerIsAdmin ? (
         <div className="grid gap-2">
           <label className="grid gap-1.5 text-sm">
