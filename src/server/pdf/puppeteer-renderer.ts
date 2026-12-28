@@ -20,12 +20,21 @@ async function fontUrl(packageName: string, fileName: string): Promise<string> {
   return `data:font/woff;base64,${bytes.toString("base64")}`;
 }
 
-export async function questionnaireFonts(): Promise<TemplateFonts> {
-  const [sans, arabic] = await Promise.all([
-    fontUrl("@fontsource/noto-sans", "noto-sans-latin-400-normal.woff"),
-    fontUrl("@fontsource/noto-naskh-arabic", "noto-naskh-arabic-arabic-400-normal.woff"),
-  ]);
-  return { sans, arabic };
+let cachedFonts: Promise<TemplateFonts> | null = null;
+
+export function questionnaireFonts(): Promise<TemplateFonts> {
+  if (!cachedFonts) {
+    cachedFonts = Promise.all([
+      fontUrl("@fontsource/noto-sans", "noto-sans-latin-400-normal.woff"),
+      fontUrl("@fontsource/noto-naskh-arabic", "noto-naskh-arabic-arabic-400-normal.woff"),
+    ])
+      .then(([sans, arabic]) => ({ sans, arabic }))
+      .catch((error: unknown) => {
+        cachedFonts = null;
+        throw error;
+      });
+  }
+  return cachedFonts;
 }
 
 async function launchBrowser(): Promise<Browser> {

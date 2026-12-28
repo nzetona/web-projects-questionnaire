@@ -31,13 +31,18 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import ar from "@/messages/ar.json";
-import en from "@/messages/en.json";
+import arForm from "@/messages/form/ar.json";
+import enForm from "@/messages/form/en.json";
+import arStaff from "@/messages/ar.json";
+import enStaff from "@/messages/en.json";
 import type { Locale } from "@/features/questionnaire/types";
 import { authClient } from "./auth-client";
 import { ThemeToggle } from "./theme";
 
-const messages = { en, ar };
+const messages = {
+  en: { ...enForm, ...enStaff },
+  ar: { ...arForm, ...arStaff },
+};
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);

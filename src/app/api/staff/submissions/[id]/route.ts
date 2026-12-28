@@ -1,4 +1,5 @@
 import { requireActiveSession } from "@/server/auth/access";
+import { loadBriefEmailJobs } from "@/server/email/outbox";
 import { loadAccessibleProject, loadProjectNotes, updateProject, type ProjectActor } from "@/server/staff/project";
 
 async function actor(): Promise<ProjectActor | null> {
@@ -24,8 +25,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   const access = await loadAccessibleProject(viewer, id);
   if (access.kind !== "ok") return Response.json({ error: access.kind }, { status: status(access.kind) });
-  const notes = await loadProjectNotes(id);
-  return Response.json({ notes }, { headers: { "Cache-Control": "private, no-store" } });
+  const [notes, briefJobs] = await Promise.all([loadProjectNotes(id), loadBriefEmailJobs(viewer, id)]);
+  return Response.json(
+    { notes, briefJobs: briefJobs.kind === "ok" ? briefJobs.jobs : [] },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {

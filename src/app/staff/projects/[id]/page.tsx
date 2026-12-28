@@ -8,7 +8,7 @@ import { ProjectDenied, ProjectScreen } from "@/features/staff/project-screen";
 import { requireActiveSession } from "@/server/auth/access";
 import { db } from "@/server/db";
 import { user } from "@/server/db/schema";
-import { loadEmailJobs } from "@/server/email/outbox";
+import { loadBriefEmailJobs, loadEmailJobs } from "@/server/email/outbox";
 import { loadProposalRevisions } from "@/server/proposals/revisions";
 import { loadEstimate } from "@/server/staff/estimate";
 import { loadEstimateAssessment } from "@/server/estimates/generate";
@@ -41,6 +41,7 @@ async function ProjectLoader({ params }: { params: Promise<{ id: string }> }) {
   const estimate = await loadEstimate(actor, id);
   const revisions = await loadProposalRevisions(actor, id);
   const jobs = await loadEmailJobs(actor, id);
+  const briefJobs = await loadBriefEmailJobs(actor, id);
   const activity = await loadProjectActivity(id);
   const catalog = await listCatalog();
   const assessment = await loadEstimateAssessment(actor, id);
@@ -66,6 +67,7 @@ async function ProjectLoader({ params }: { params: Promise<{ id: string }> }) {
       differsFromApproved={estimate.kind === "ok" ? estimate.differsFromApproved : false}
       revisions={revisions.kind === "ok" ? revisions.revisions : []}
       jobs={jobs.kind === "ok" ? jobs.jobs : []}
+      briefJobs={briefJobs.kind === "ok" ? briefJobs.jobs : []}
       activity={activity}
       catalog={catalog.items}
       assessment={

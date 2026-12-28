@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, gt, inArray, isNull, lte, notInArray, or } from "drizzle-orm";
-import type { EmailJobStatus, EmailJobView } from "../../features/email/job.ts";
+import {
+  BRIEF_EMAIL_JOB_TYPES,
+  type BriefEmailJobType,
+  type BriefEmailJobView,
+  type EmailJobStatus,
+  type EmailJobView,
+} from "../../features/email/job.ts";
 import { readProposalDocument } from "../../features/proposals/document.ts";
 import type { Answers, Definition, Locale } from "../../features/questionnaire/types.ts";
 import { briefFields, projectToRuntime } from "../../features/questionnaire/v2.ts";
@@ -21,7 +27,7 @@ import { renderProposalEmail } from "./proposal-message.ts";
 import type { MailSender } from "./transport.ts";
 import { deliveryIsUncertain } from "./uncertain.ts";
 
-export const BRIEF_PDF_JOB_TYPES = ["brief_receipt", "brief_notification"] as const;
+export const BRIEF_PDF_JOB_TYPES = BRIEF_EMAIL_JOB_TYPES;
 
 export type BriefPdfRenderer = (input: {
   definition: Definition;
@@ -47,6 +53,7 @@ function retryDelay(attempts: number) {
 }
 
 const claimReset = {
+  attempts: 0,
   deliveryUncertain: false,
   claimExpiresAt: null,
   claimToken: null,
@@ -117,6 +124,38 @@ function ownedWhere(claim: OwnedClaim) {
   return and(eq(emailJob.id, claim.id), eq(emailJob.claimToken, claim.claimToken), eq(emailJob.status, "sending"));
 }
 
+function asBriefJobType(value: string): BriefEmailJobType | null {
+  if (value === "brief_receipt" || value === "brief_notification") return value;
+  return null;
+}
+
+function asBriefView(row: {
+  id: string;
+  jobType: string;
+  recipient: string;
+  status: string;
+  deliveryUncertain?: boolean | number | null;
+  error?: string | null;
+  dispatchToken?: string | null;
+}): BriefEmailJobView | null {
+  const status = asStatus(row.status);
+  const jobType = asBriefJobType(row.jobType);
+  if (!status || !jobType) return null;
+  return {
+    id: row.id,
+    jobType,
+    recipient: row.recipient,
+    status,
+    error: row.error ?? null,
+    uncertain: deliveryIsUncertain({
+      status,
+      deliveryUncertain: row.deliveryUncertain ?? false,
+      error: row.error ?? null,
+    }),
+    dispatchActive: Boolean(row.dispatchToken),
+  };
+}
+
 export async function loadEmailJobs(actor: ProjectActor, submissionId: string) {
   const access = await loadAccessibleProject(actor, submissionId);
   if (access.kind !== "ok") return access;
@@ -136,6 +175,96 @@ export async function loadEmailJobs(actor: ProjectActor, submissionId: string) {
     .orderBy(asc(emailJob.createdAt));
 
   return { kind: "ok" as const, jobs: rows.flatMap((row) => asView(row) ?? []) };
+}
+
+export async function loadBriefEmailJobs(actor: ProjectActor, submissionId: string) {
+  const access = await loadAccessibleProject(actor, submissionId);
+  if (access.kind !== "ok") return access;
+
+  const rows = await db
+    .select({
+      id: emailJob.id,
+      jobType: emailJob.jobType,
+      recipient: emailJob.recipient,
+      status: emailJob.status,
+      deliveryUncertain: emailJob.deliveryUncertain,
+      error: emailJob.error,
+      dispatchToken: emailJob.dispatchToken,
+    })
+    .from(emailJob)
+    .where(
+      and(
+        eq(emailJob.submissionId, submissionId),
+        inArray(emailJob.jobType, [...BRIEF_PDF_JOB_TYPES]),
+        inArray(emailJob.status, ["queued", "sending", "failed", "bounced"]),
+      ),
+    )
+    .orderBy(asc(emailJob.createdAt));
+
+  return { kind: "ok" as const, jobs: rows.flatMap((row) => asBriefView(row) ?? []) };
+}
+
+export async function retryBriefEmailJob(
+  actor: ProjectActor,
+  submissionId: string,
+  jobId: string,
+  mode: EmailMode = currentEmailMode(),
+  providerNotAccepted = false,
+  dispatchAbandoned = false,
+) {
+  if (actor.role !== "admin") return { kind: "forbidden" as const };
+  const access = await loadAccessibleProject(actor, submissionId);
+  if (access.kind !== "ok") return access;
+
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(emailJob)
+      .where(
+        and(
+          eq(emailJob.id, jobId),
+          eq(emailJob.submissionId, submissionId),
+          inArray(emailJob.jobType, [...BRIEF_PDF_JOB_TYPES]),
+        ),
+      )
+      .for("update")
+      .limit(1);
+    if (!existing) return { kind: "not_found" as const };
+    if (mode === "disabled") return { kind: "disabled" as const };
+    if (!canQueueEmail(mode)) return { kind: "unavailable" as const };
+
+    const status = existing.status === "failed" || existing.status === "bounced" ? "queued" : existing.status;
+    const uncertain = deliveryIsUncertain(existing);
+    if (status !== existing.status && existing.dispatchToken && !dispatchAbandoned) {
+      return { kind: "dispatch_active" as const };
+    }
+    if (status !== existing.status && uncertain && !providerNotAccepted) {
+      return { kind: "confirmation_required" as const };
+    }
+    if (status !== existing.status) {
+      await tx
+        .update(emailJob)
+        .set({ status, error: null, updatedAt: new Date(), ...claimReset })
+        .where(eq(emailJob.id, existing.id));
+      await recordProjectActivity(tx, {
+        submissionId,
+        actorId: actor.id,
+        kind: uncertain || dispatchAbandoned ? "email_resend_confirmed" : "email_queued",
+        detail: {
+          recipient: existing.recipient,
+          ...(dispatchAbandoned ? { dispatchAbandoned: true } : {}),
+          ...(uncertain ? { providerNotAccepted: true } : {}),
+        },
+      });
+    }
+    const view = asBriefView(
+      status !== existing.status
+        ? { ...existing, status, deliveryUncertain: false, error: null, dispatchToken: null }
+        : existing,
+    );
+    if (!view) return { kind: "not_found" as const };
+    return { kind: "ok" as const, job: view };
+  });
 }
 
 export async function queueProposalEmail(

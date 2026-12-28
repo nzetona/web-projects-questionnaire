@@ -6,11 +6,12 @@ import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { EstimateLineView, PartyTotals } from "@/features/estimates/money";
-import type { EmailJobView } from "@/features/email/job";
+import type { BriefEmailJobView, EmailJobView } from "@/features/email/job";
 import type { ProposalRevisionView } from "@/features/proposals/revision";
 import type { ActivityItem } from "./activity";
 import type { BriefStepGroup } from "./brief";
 import { ActivityPanel } from "./activity-panel";
+import { BriefEmailJobs } from "./brief-emails";
 import { EstimateLines } from "./estimate-lines";
 import { PricingReview } from "./pricing-review";
 import type { ReviewFinding, SuggestionDiff } from "@/features/estimates/suggest";
@@ -72,6 +73,7 @@ export function ProjectScreen({
   differsFromApproved,
   revisions,
   jobs,
+  briefJobs,
   activity,
   catalog,
   assessment,
@@ -87,6 +89,7 @@ export function ProjectScreen({
   differsFromApproved: boolean;
   revisions: ProposalRevisionView[];
   jobs: EmailJobView[];
+  briefJobs: BriefEmailJobView[];
   activity: ActivityItem[];
   catalog: CatalogSnapshot[];
   assessment: {
@@ -141,6 +144,7 @@ export function ProjectScreen({
         <div className="self-end text-sm">{t("questionnaireVersion", { version: String(versionNumber) })}</div>
       </dl>
       {viewerIsAdmin ? <ProjectControls row={project} owners={owners} stageLabel={stageLabel} /> : null}
+      <BriefEmailJobs projectId={project.id} jobs={briefJobs} viewerIsAdmin={viewerIsAdmin} />
       <div className="flex flex-wrap gap-1" role="tablist">
         {tabs.map((item) => (
           <Button

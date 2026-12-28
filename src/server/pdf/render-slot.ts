@@ -103,6 +103,7 @@ async function confirmStopped(resource: Closable, cleanupMs: number) {
       // Ignore repeated kill failures.
     }
   }, Math.max(1, cleanupMs));
+  nudge.unref?.();
   try {
     await stopped;
   } catch (error) {
@@ -176,8 +177,10 @@ export async function runBounded<T, Resource extends Closable>(options: {
   }
   cancelled = true;
 
-  // Return or reject promptly. Release only after confirmed exit or a clean startup miss.
-  void stopAfterStart(startPromise, () => resource, cleanupMs).then(
+  // Await confirmed exit within a short deadline so browsers shut down and slots
+  // release before returning in the normal case. If cleanup stalls, return after
+  // the deadline while keeping capacity held until stopAfterStart settles.
+  const cleanup = stopAfterStart(startPromise, () => resource, cleanupMs).then(
     () => {
       options.slot.release();
     },
@@ -187,6 +190,11 @@ export async function runBounded<T, Resource extends Closable>(options: {
       else console.error(reported);
     },
   );
+  try {
+    await raceDeadline(cleanup, cleanupMs * 2);
+  } catch {
+    // Keep capacity held in the background until stopAfterStart settles.
+  }
 
   if (succeeded) return result as T;
   throw failure;

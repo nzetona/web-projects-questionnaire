@@ -1,7 +1,9 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 function loadLocalEnv() {
-  const file = readFileSync(new URL("../.env.local", import.meta.url), "utf8");
+  const fileUrl = new URL("../.env.local", import.meta.url);
+  if (!existsSync(fileUrl)) return;
+  const file = readFileSync(fileUrl, "utf8");
   for (const line of file.split("\n")) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;

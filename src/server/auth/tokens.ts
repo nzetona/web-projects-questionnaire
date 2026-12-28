@@ -3,6 +3,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { ResultSetHeader } from "mysql2";
 import { db } from "../db/index.ts";
 import { accountToken } from "../db/schema.ts";
+import { publicBaseUrl } from "../config/public-url.ts";
 
 export const TOKEN_TTL_MS = {
   invitation: 48 * 60 * 60 * 1000,
@@ -19,8 +20,7 @@ export function secretHash(secret: string) {
 }
 
 export function appUrl(path: string, token: string, locale: "en" | "ar") {
-  const base = (process.env.BETTER_AUTH_URL ?? "http://localhost:3000").replace(/\/$/, "");
-  const url = new URL(path, base);
+  const url = new URL(path, publicBaseUrl());
   url.searchParams.set("token", token);
   url.searchParams.set("locale", locale);
   return url.toString();
