@@ -486,7 +486,7 @@ export function EstimateLines({
                         {line.origin === "generated" ? <Badge variant="secondary">{t("generatedLine")}</Badge> : null}
                         {line.origin === "manual_override" ? <Badge variant="outline">{t("manualOverride")}</Badge> : null}
                         {linkedCatalogItem?.archived ? (
-                          <Badge variant="outline" className="border-amber-500/50 text-amber-700 dark:text-amber-400">
+                          <Badge variant="warning">
                             {t("catalogArchivedBadge")}
                           </Badge>
                         ) : null}
@@ -515,7 +515,7 @@ export function EstimateLines({
                       <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => openEdit(line)}>
                         {t("editLine")}
                       </Button>
-                      <Button type="button" variant="destructive" size="sm" disabled={pending} onClick={() => confirmRemoveLine(line)}>
+                      <Button type="button" variant="destructive-outline" size="sm" disabled={pending} onClick={() => confirmRemoveLine(line)}>
                         {t("removeLine")}
                       </Button>
                     </div>

@@ -4,6 +4,7 @@ import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { MoreHorizontal } from "lucide-react";
+import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -508,7 +509,7 @@ export function PricingCatalog({
         <p className="mt-1 text-sm text-muted-foreground">{t("pricingCatalogHelp")}</p>
         <p className="text-sm text-muted-foreground">{t("catalogNotConnected")}</p>
       </div>
-      <div className="rounded-xl border p-4">
+      <div className="rounded-xl border bg-card p-4 shadow-sm">
         <p className="text-sm font-medium">{t("defaultHourlyRate")}</p>
         <p className="mt-1 max-w-xl text-sm text-muted-foreground">{t("defaultHourlyRateHelp")}</p>
         <div className="mt-3 flex items-center gap-2">
@@ -525,7 +526,7 @@ export function PricingCatalog({
               setRateError(false);
             }}
           />
-          <Button onClick={saveRate} disabled={savingRate} aria-busy={savingRate || undefined}>{t("save")}</Button>
+          <Button variant="outline" onClick={saveRate} disabled={savingRate} aria-busy={savingRate || undefined}>{t("save")}</Button>
         </div>
         {rateNotice ? (
           <p
@@ -624,11 +625,9 @@ export function PricingCatalog({
                   <TableCell className={cellClass}>{t(item.billingFrequency === "once" ? "frequencyOnce" : item.billingFrequency === "monthly" ? "frequencyMonthly" : "frequencyYearly")}</TableCell>
                   <TableCell className={cellClass}>
                     {item.archived ? (
-                      <Badge variant="outline" className="border-amber-500/50 text-amber-700 dark:text-amber-400">
-                        {t("statusArchived")}
-                      </Badge>
+                      <Badge variant="warning">{t("statusArchived")}</Badge>
                     ) : (
-                      <Badge variant={item.active ? "default" : "secondary"}>{item.active ? t("active") : t("inactive")}</Badge>
+                      <Badge variant={item.active ? "success" : "muted"}>{item.active ? t("active") : t("inactive")}</Badge>
                     )}
                   </TableCell>
                   <TableCell className={`sticky end-0 bg-card group-hover:bg-muted ${cellClass}`}>
@@ -676,24 +675,33 @@ export function PricingCatalog({
           </DialogHeader>
           {draft ? (
             <>
-              <div className="flex flex-wrap gap-1" role="tablist" onKeyDown={handleTabKeyDown}>
-                {sections.map((tab) => (
-                  <Button
-                    key={tab}
-                    ref={(el) => { tabRefs.current[tab] = el; }}
-                    id={`${idPrefix}-tab-${tab}`}
-                    type="button"
-                    size="sm"
-                    variant={section === tab ? "default" : "outline"}
-                    role="tab"
-                    aria-selected={section === tab}
-                    aria-controls={`${idPrefix}-panel-${tab}`}
-                    tabIndex={section === tab ? 0 : -1}
-                    onClick={() => setSection(tab)}
-                  >
-                    {t(tab === "details" ? "detailsTab" : tab === "pricing" ? "pricingTab" : "settingsTab")}
-                  </Button>
-                ))}
+              <div className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg border bg-muted/60 p-1" role="tablist" onKeyDown={handleTabKeyDown}>
+                {sections.map((tab) => {
+                  const active = section === tab;
+                  return (
+                    <Button
+                      key={tab}
+                      ref={(el) => { tabRefs.current[tab] = el; }}
+                      id={`${idPrefix}-tab-${tab}`}
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className={cn(
+                        "border transition-colors",
+                        active
+                          ? "border-border/70 bg-card text-foreground shadow-xs hover:bg-card hover:text-foreground dark:border-white/10 dark:bg-secondary dark:hover:bg-secondary"
+                          : "border-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground dark:hover:bg-card/50",
+                      )}
+                      role="tab"
+                      aria-selected={active}
+                      aria-controls={`${idPrefix}-panel-${tab}`}
+                      tabIndex={active ? 0 : -1}
+                      onClick={() => setSection(tab)}
+                    >
+                      {t(tab === "details" ? "detailsTab" : tab === "pricing" ? "pricingTab" : "settingsTab")}
+                    </Button>
+                  );
+                })}
               </div>
               <div
                 role="tabpanel"
@@ -988,7 +996,7 @@ function RuleScope({
                 {rule.versionNumber ? <Badge variant="outline" className="tabular-nums">{t("catalogVersion", { version: rule.versionNumber })}</Badge> : null}
                 <span className="font-medium">{copy(rule.questionLabel, locale)}</span>
                 <Badge variant="outline">{copy(rule.serviceLabel, locale)}</Badge>
-                {rule.enabled ? null : <Badge variant="secondary">{t("inactive")}</Badge>}
+                {rule.enabled ? null : <Badge variant="muted">{t("inactive")}</Badge>}
               </div>
               <p className="mt-1 text-muted-foreground">{t(`operator_${rule.operator}`)}{rule.detail[locale] ? ` · ${copy(rule.detail, locale)}` : ""}</p>
             </li>

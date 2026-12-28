@@ -217,7 +217,7 @@ export function ProposalRevisions({
                   <span className="tabular-nums">
                     {t("revision")} {revision.number}
                   </span>
-                  <Badge variant={revision.status === "approved" ? "default" : "secondary"}>{statusLabel(revision.status)}</Badge>
+                  <Badge variant={revision.status === "approved" ? "success" : revision.status === "returned" ? "warning" : "info"}>{statusLabel(revision.status)}</Badge>
                 </span>
                 <span className="text-xs tabular-nums text-muted-foreground">{formatDate(revision.createdAt)}</span>
               </div>

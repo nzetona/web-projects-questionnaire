@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp, Copy } from "lucide-react";
+import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/features/staff/confirm-dialog";
 import { OptionSelect } from "@/features/staff/option-select";
@@ -370,18 +371,35 @@ export function QuestionDialog({
       <DialogHeader className="border-b px-6 py-4 pe-12">
         <DialogTitle>{title}</DialogTitle>
       </DialogHeader>
-      <div className="flex flex-wrap gap-2 border-b px-6 py-3">
-        {tabs.map((item) => (
-          <Button key={item} type="button" size="sm" variant={dialogTab === item ? "default" : "outline"} onClick={() => onTab(item)}>
-            {t(item === "content" ? "contentTab" : item === "answer" ? "answerTab" : item === "placement" ? "placementTab" : "conditionsTab")}
-            {issues.some((issue) => issue.tab === item) ? (
-              <>
-                <span aria-hidden="true"> •</span>
-                <span className="sr-only"> ({t("tabHasErrors")})</span>
-              </>
-            ) : null}
-          </Button>
-        ))}
+      <div className="border-b px-6 py-3">
+        <div className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg border bg-muted/60 p-1">
+          {tabs.map((item) => {
+            const active = dialogTab === item;
+            return (
+              <Button
+                key={item}
+                type="button"
+                size="sm"
+                variant="ghost"
+                className={cn(
+                  "border transition-colors",
+                  active
+                    ? "border-border/70 bg-card text-foreground shadow-xs hover:bg-card hover:text-foreground dark:border-white/10 dark:bg-secondary dark:hover:bg-secondary"
+                    : "border-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground dark:hover:bg-card/50",
+                )}
+                onClick={() => onTab(item)}
+              >
+                {t(item === "content" ? "contentTab" : item === "answer" ? "answerTab" : item === "placement" ? "placementTab" : "conditionsTab")}
+                {issues.some((issue) => issue.tab === item) ? (
+                  <>
+                    <span aria-hidden="true"> •</span>
+                    <span className="sr-only"> ({t("tabHasErrors")})</span>
+                  </>
+                ) : null}
+              </Button>
+            );
+          })}
+        </div>
       </div>
       <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto px-6 pt-4 pb-6">
         {dialogTab === "content" ? (
