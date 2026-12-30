@@ -1,178 +1,283 @@
-# Plan for the Effective questionnaire
+# Project & Questionnaire Architecture Guide (Claude-Ready Spec)
 
-PROJECT_SPEC_V2 is ready to scaffold locally. The dashboard uses shadcn/ui with RTL, adding only the components each screen needs. The database is treated as MySQL 8.0, the current 8.0 line, matching the local MAMP server. Deployment still waits on the host gates.
+> **Last updated:** 2026-12-30  
+> This file reflects the **actual current codebase** (not the initial pre-scaffold plan). Share it with Claude when asking for **task breakdowns** — especially for adding a new **service**, its **steps**, **questions**, **options**, **conditional visibility rules**, **validation**, and **estimate rules** — so every generated task matches our real data model and validator.
 
-V2 supersedes the first brief. The earlier structural gaps are now written into the behavior: each form tab has its own hashed attempt credential, which is the idempotency key, POST uses that attempt's published version after a newer version is activated, the confirmation screen appears only after the save commits, intake PDFs are regenerated, approved proposal PDFs are retained, both PDF templates are replaceable files, drafts use an optimistic revision, publication flips one pointer in the same transaction, money is DECIMAL with half-up line rounding, email has disabled, Mailpit, and live modes, and VAT stays off until a written policy exists.
+For day-to-day setup, environment variables, deploy workflow, and QA checklist, see [HANDOVER.md](HANDOVER.md) and [README.md](README.md).
 
-Local scaffolding is not blocked. Migrations and deployment are blocked on purpose by the gate table.
+---
 
-## Blocks local scaffolding
+## 1. Current Project Overview & Tech Stack
 
-Nothing. These can proceed while the host checks are pending:
+This is a **bilingual (English / Arabic, LTR / RTL)** web-projects discovery questionnaire and internal **Staff Dashboard**.
 
-- Next.js App Router app, strict TypeScript, pnpm, and a provisional Node pin in `engines` and a local version file
-- Tailwind and shadcn/ui initialized with `rtl: true`. Copy components into `src/components/ui` only as each screen needs them
-- Questionnaire contract, pure rule evaluator, and clearly marked fixtures
-- A replaceable local Arabic PDF prototype (shaping, bidi, embedded fonts, multi-page breaks)
+- **Framework:** Next.js 16 (App Router), React, strict TypeScript
+- **Runtime / Package manager:** Node 22, pnpm `10.13.1` (pinned in `package.json`)
+- **UI & Styling:** Tailwind CSS v4 + shadcn/ui (Radix primitives, logical RTL styles), `next-intl` for UI chrome (`src/messages/`), `DirectionProvider` driven by locale (`ar` → `rtl`, `en` → `ltr`)
+- **Database:** Drizzle ORM (`dialect: "mysql"`) + `mysql2`
+  - Local dev: MAMP MySQL `8.0.44` on port `8889` (`DATABASE_URL`)
+  - Production: TiDB Cloud Starter (TLS)
+  - Tests: dedicated DB ending in `_test` (`TEST_DATABASE_URL`) with isolation guard
+- **Auth:** Better Auth (Drizzle MySQL adapter), invite-only email/password, DB sessions, HttpOnly cookies, public sign-up disabled (`pnpm staff:bootstrap` creates the first admin)
+- **Hosting & Storage:** Vercel (Node 22)
+  - Approved proposal PDFs: Vercel Blob (`BLOB_READ_WRITE_TOKEN`) in production, `storage/proposals/` locally
+  - Intake/brief PDFs: generated via Puppeteer (`PdfRenderer` interface) with embedded Arabic/Latin fonts
+- **Email:** `nodemailer` / Resend behind `EMAIL_MODE` = `disabled` (default) | `mailpit` (local) | `live` (Resend + webhook `/api/webhooks/resend` + daily cron sweep `/api/cron/email-worker`)
+- **Validation & Helpers:** `zod`, `libphonenumber-js` (E.164), `nanoid`, `decimal.js`, `node:crypto`
+- **Testing:** Vitest (`pnpm test`), ESLint (`pnpm lint`), TypeScript (`pnpm exec tsc --noEmit`)
 
-Staff sessions stay behind the migration gate. Add them only after the engine is confirmed and before any dashboard data is exposed.
+---
 
-Provisional assumption: the pinned Node version is the local LTS until the hosting account reports its runtime. The stack section asks for a production-compatible pin, and the gate table says to scaffold before that runtime is known. The gate table wins for now.
+## 2. How the Application Works (Routes & Key Files)
 
-## Blocks migrations
+### Public (Client-Facing)
+- `/` (EN) and `/ar` (AR) — Landing page & service picker
+- `/s/[slug]` (EN) and `/ar/s/[slug]` (AR) — Service-specific questionnaire flow with progress rail, per-tab `sessionStorage` attempt persistence, conditional questions, validation, review, and confirmation with reference code + PDF download grant
 
-The production engine is treated as MySQL 8.0, the current 8.0 line. That matches the local MAMP server, MySQL 8.0.44 on port 8889. MySQL 5.7 stays unselected. The local server reports `sql_mode` `ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION`, `utf8mb4` / `utf8mb4_0900_ai_ci`, and InnoDB dynamic rows on a 16KB page. A full index can be 3072 bytes, so the `varchar(255)` unique keys fit. The app uses a dedicated `questionnaire` database and user on that port. The first migration is written for this engine.
+### Staff Dashboard (`/staff/*`)
+- `/sign-in`, `/forgot-password`, `/reset-password`, `/confirm-email`, `/setup`
+- `/staff` — Submissions Inbox (filters by stage/owner/type, summary counts for admins, owner-scoped queue for staff)
+- `/staff/projects/[id]` — Project detail (brief answers, PDF download, internal notes, stage, estimate lines, pricing review, proposal revisions, email history)
+- `/staff/pricing` — Global pricing catalog & estimate rules
+- `/staff/questionnaire` — **Service Builder / Questionnaire Editor** (wizard stepper, collapsible steps, step outline, move-to-step, reorder warnings, clone draft, optimistic revision conflict check, validate & publish, version history & restore)
+- `/staff/users` & `/staff/account` — Staff management & account settings
 
-Two product confirms should stay out of the first migration:
+### Key API Routes
+- **Public attempts & PDFs:**
+  - `/api/attempts`, `/api/attempts/resume`, `/api/attempts/submit`
+  - `/api/brief-pdf`, `/api/questionnaire-pdf`
+- **Staff questionnaire APIs:**
+  - `/api/staff/questionnaire/draft` (save draft with optimistic revision)
+  - `/api/staff/questionnaire/publish` (validate + flip active published version pointer)
+  - `/api/staff/questionnaire/versions`, `/api/staff/questionnaire/versions/[id]`
+  - `/api/staff/questionnaire/restore`
+- **Other staff APIs:**
+  - `/api/staff/inbox/new`, `/api/staff/pricing/*`, `/api/staff/submissions/*`, `/api/staff/users/*`
+- **Auth & background:**
+  - `/api/auth/[...all]`, `/api/account`, `/api/setup`, `/api/password-reset`, `/api/password-reset/confirm`, `/api/email-change/confirm`
+  - `/api/cron/email-worker`, `/api/webhooks/resend`
 
-- Declined is still a proposal. The stage column should be an extensible string with a check that lists only New Discovery, Call Scheduled, Proposal Sent, and Onboarded. Add Declined later if the team confirms it.
-- The scheduled call is still day-versus-time. Omit that column from the first submission table. Add a DATE or a UTC instant with the scheduling work, after the team confirms which one they use.
+### Key Source Files Map
+| Area | Files |
+|---|---|
+| Core types & limits | `src/features/questionnaire/types.ts` |
+| Schema V2, validator, publish readiness, condition checks | `src/features/questionnaire/v2.ts` |
+| Rule helpers (`estimateRulesOf`, `isQuestionActive`, etc.) | `src/features/questionnaire/rules.ts` |
+| Answer validation | `src/features/questionnaire/validate.ts` |
+| Service slug rules | `src/features/questionnaire/slugs.ts` |
+| Version 1 seed / fixture | `src/features/questionnaire/seed.ts` |
+| Rule evaluation & progress | `src/features/questionnaire/evaluate.ts`, `progress.ts` |
+| Public form UI | `src/features/questionnaire/form.tsx`, `question-field.tsx`, `shell.tsx`, `confirmation.tsx` |
+| Staff questionnaire editor | `src/features/staff/questionnaire-editor.tsx`, `questionnaire-table.tsx` |
+| Server draft/publish/attempt/save | `src/server/questionnaire/` |
+| DB schema | `src/server/db/schema.ts`, `pricing-tables.ts`, `auth-schema.ts` |
+| Estimate rules & pricing | `src/features/estimates/suggest.ts`, `money.ts`, `validation.ts` |
+| CLI scripts | `scripts/publish-questionnaire.mts`, `scripts/staff.mts`, `scripts/email-worker.mts` |
 
-Later, not in the first migration: the email-job unique key should be one row per approved revision, recipient, and job type, with retries updating that row. The linked question id on an estimate line should be the stable string from the definition JSON, not a foreign key to a questions table.
+---
 
-## Blocks deployment
+## 3. Questionnaire Data Model (`QuestionnaireV2`)
 
-Run each hosting check at the milestone the spec names. Local scaffold, the contract, fixtures, and the Arabic PDF prototype proceed while those checks are pending.
+Every questionnaire version is stored as JSON with `schemaVersion: 2`.
 
-- Before SQL migrations: confirm the engine, version, SQL mode, utf8mb4, and index limits.
-- Before the production PDF renderer is chosen: the subdomain can run the production Next.js process on the account's Node, and the candidate renderer finishes Arabic, mixed-script, multi-page output inside the host timeout.
-- Before proposal storage and live email: private storage survives a redeploy, a cron or other one-shot worker exists, and outbound mail to internal recipients works.
-- At deployment: HTTPS, backups with a tested restore, staging credentials, and deployment plus rollback instructions. The internal send test is the last check before live email.
+```ts
+type Localized = { en: string; ar: string };
 
-Local Chromium can prototype both PDF templates. It becomes the production renderer only after the renderer milestone. Proposal PDF bytes on the host wait for the storage check. The review and pricing flow can still be built locally against a local private directory.
+type QuestionnaireV2 = {
+  schemaVersion: 2;
+  id: string;
+  serviceLabel: Localized; // e.g. { en: "Service", ar: "الخدمة" }
+  services: ServiceDefinition[];
+  questions: QuestionDefinition[];
+  steps: StepDefinition[];
+  sharedLayout: {
+    initial: StepPlacement[];  // Shared opening step(s) — currently "service"
+    terminal: StepPlacement[]; // Shared closing step(s) — currently "timeline", "contact"
+  };
+  flows: FlowDefinition[];     // Per-service middle steps
+  systemBindings: {
+    serviceQuestionId: string;
+    contactNameQuestionId: string;
+    contactEmailQuestionId: string;
+    companyNameQuestionId: Record<string, string>; // serviceId -> questionId
+  };
+  estimateRules?: EstimateRule[];
+};
+```
 
-The spec's final deployment list repeats checks that its gate table schedules earlier. Run each check at the gate that names it.
+### Core Building Blocks
 
-## Missing acceptance criteria
+1. **Service (`ServiceDefinition`)**
+   - `id`: stable string (e.g. `"business"`, `"ecommerce"`, or generated `type_<12chars>`)
+   - `slug?`: URL slug for `/s/[slug]` and `/ar/s/[slug]` — lowercase letters, numbers, and hyphens only (`^[a-z0-9]+(?:-[a-z0-9]+)*$`), max `100` chars, unique across services
+   - `label`: `{ en, ar }` (both required, non-empty)
+   - `description`: `{ en, ar }` (both required, non-empty)
+   - `active`: `boolean`
+   - `order`: `number` (display sort order)
 
-- An invalid POST does not consume the attempt, so the visitor can correct the form and submit the same attempt.
-- Two concurrent POSTs of the same attempt and payload create one submission and return one receipt.
-- A different payload on an already consumed attempt returns a conflict and does not create a second submission.
-- Repeating the same valid payload reissues the download grant. The public reference never authorizes a download.
-- A PDF render failure leaves that one submission in place and the retry button downloads it.
-- Saving a stale draft revision returns a conflict and leaves the newer draft unchanged.
-- A failed or bounced proposal send does not insert a second job and does not move the stage backward. A retry reuses the approved snapshot and stored PDF. The stage becomes Proposal Sent only after provider acceptance.
-- The client proposal document contains no hours, rates, or internal notes.
+2. **Step (`StepDefinition`)**
+   - `id`: stable string (e.g. `b_company`, or generated `step_<12chars>`)
+   - `title`: `{ en, ar }` (both required)
+   - `role`: `"initial" | "middle" | "terminal"`
+   - `system?`: `"service" | "timeline" | "contact"` (required system steps must remain)
 
-Each form tab keeps its own attempt. The credential lives in that tab's sessionStorage, and a second tab receives a new attempt instead of replacing the first. The server stores only the hash, the bound version, expiry, the canonical digest, and the resulting submission id. The raw secret stays out of URLs and logs. The download grant is issued to the saved submission and held by the confirmation view in the tab that saved it.
+3. **Question (`QuestionDefinition`)**
+   - `id`: stable string (e.g. `b_name`, or generated `q_<12chars>`)
+   - `type`: one of the 9 `QuestionType` values below
+   - `required`: `boolean`
+   - `label`: `{ en, ar }` (both required)
+   - `help?`: `{ en, ar }` (if present, both required)
+   - `options?`: `{ value: string; label: Localized; description?: Localized }[]` (unique `value` per question)
+   - `exclusive?`: `string[]` (for `multi_choice`: selecting an exclusive option forbids other options; max 1 exclusive selected)
+   - `maxNormal?`: `number` (for `multi_choice`: max non-exclusive selections; integer `>= 1` and `<= options.length`)
+   - `notice?`: `{ when: Condition; text: Localized }` (contextual notice shown when condition matches)
+   - `requiresEstimateReview?`: `boolean`
+   - `eligibleForEstimateRules?`: `boolean` (must be `true` for a question to be referenced by `estimateRules`)
+   - `active?`: `boolean` (inactive questions cannot be referenced by active questions' conditions or estimate rules)
 
-## Questionnaire seed
+4. **Placement (`QuestionPlacement` / `StepPlacement` / `FlowDefinition`)**
+   - Questions are defined once in `questions[]` and placed into steps via `{ questionId, visibleWhen }`.
+   - Each service has a `FlowDefinition` (`{ serviceId, steps: StepPlacement[] }`) containing its `middle` steps.
 
-QUESTIONNAIRE_SPEC.md plus CURSOR_QUESTIONNAIRE_CONFIRMATIONS.md is the version 1 seed. The confirmation file wins where wording or rules differ. Stable IDs and stored option values stay unchanged.
+---
 
-Confirmed: the business existing URL is required for redesign or improvement, and the e-commerce current URL stays optional. Saudi Arabia alone hides country pricing and import duties. Wholesale questions stay on the Features step. Business audience keeps one nonexclusive Other / Not sure option. Business style allows two choices, and e-commerce style allows one. The social-link labels, the Arabic for “What do you sell?”, the two style translations, the “Choose up to 2 options.” help text, and the timeline-and-cost notice are approved.
+## 4. Supported Question Types & Validation Limits
 
-## Still open
+| `QuestionType` | Stored Value | Notes & Validation (`validate.ts`) |
+|---|---|---|
+| `single_choice_cards` | `string` (option `value`) | Card UI. Required for the system `service` selector question. |
+| `single_choice` | `string` (option `value`) | Radio/single select. Value must match one of `options[].value`. |
+| `multi_choice` | `string[]` (option `value`s) | Checkbox/multi select. Enforces `exclusive` and `maxNormal`. |
+| `short_text` | `string` | Trimmed, max **250** chars (`LIMITS.shortText`). |
+| `long_text` | `string` | Trimmed, max **5000** chars (`LIMITS.longText`). |
+| `url` | `string` | Auto-prepends `https://` if missing, max **2048** chars (`LIMITS.url`), http/https only. |
+| `url_list` | `[string, string, string]` | Exactly **3** URL slots (`LIMITS.urlSlots`); each non-empty slot validated as `url`. |
+| `email` | `string` | Trimmed, max **254** chars (`LIMITS.email`), basic email regex. |
+| `phone` | `string` | Stored as E.164 (`^\+[1-9]\d{1,14}$`), max **50** chars (`LIMITS.phone`). |
 
-- Declined, call day versus call time, and VAT treatment.
-- The questionnaire editor clones a version and can add questions, reorder them, change which fields are required, edit conditions, and edit bilingual copy and options. It previews both flows in both languages and publishes through the existing validator. A stale draft save conflicts.
-- Field max lengths can live on the fixture definition. A honeypot and IP rate limit are still worth adding on the public form.
+> **Important:** There is **no** file upload, date picker, numeric/slider, or matrix question type in the current schema. If a task needs one of those, flag it as a **schema/UI extension** before placing it in a service.
 
-## Dashboard
+---
 
-The admin UI is shadcn/ui on Tailwind, with Radix primitives. Initialize it with `rtl: true` so installed components use logical styles. `DirectionProvider` follows the active language: Arabic is `rtl`, English is `ltr`.
+## 5. Conditional Logic Rules (Critical for Task Breakdowns)
 
-[dashboard-01](https://ui.shadcn.com/view/new-york-v4/dashboard-01) and [sidebar-07](https://ui.shadcn.com/view/new-york-v4/sidebar-07) are visual references. Do not run `shadcn add dashboard-01`. That block copies a chart, a demo table, and sample data this admin does not use. Add one component at a time. The CLI may also copy the primitives that component requires, such as the sheet and tooltip used by the sidebar.
+### Supported Condition Operators
+```ts
+type Condition =
+  | { op: "always" }
+  | { op: "eq"; field: string; value: string }      // single-value field equals value
+  | { op: "in"; field: string; values: string[] }   // single-value field is in values
+  | { op: "has"; field: string; value: string }     // multi_choice includes value
+  | { op: "any"; field: string; values: string[] }  // multi_choice includes any of values
+  | { op: "and"; rules: Condition[] }
+  | { op: "or"; rules: Condition[] };
+```
 
-- Admin shell: `sidebar`, `button`, `separator`, `input`, `dropdown-menu`, and `avatar`.
-- Inbox: `table`, `badge`, `select`, and `dialog`.
-- Later project screens: `tabs`, `textarea`, and `sonner`.
-- Staff sign-in: `label`, `input`, and `button` on a small card. Not a full login block.
-- Public form: it may reuse `button`, `input`, `label`, and `radio-group`. The step flow still calls the shared rule evaluator.
+### Operator Compatibility
+- For `single_choice` and `single_choice_cards`: use **`eq`** or **`in`**.
+- For `multi_choice`: use **`has`** or **`any`**.
+- Every referenced option value must exist in the source question's `options[]` (or `services[].id` for the `service` selector).
 
-After the inbox exists, show an admin-only summary from the submissions table: counts by website type, language, and stage, as numbers. Add the shadcn `chart` component for one website-type bar only if those numbers are hard to scan. A monthly series waits until several months of rows exist. Staff see their own queue, not the agency-wide totals. Check the sidebar in Arabic after it is added. Pagination and a calendar get the same check if they are added later.
+### Mandatory Placement & Publishing Constraints (`v2.ts`)
+When designing a service and its conditions, **every rule below is enforced** by `validateQuestionnaireV2` and `publishReadiness`:
 
-## Libraries
+1. **Single direct parent in the same step (publish blocker!):**  
+   `findVisibilityConditionIssues` rejects any `visibleWhen` condition that:
+   - References **more than 1 parent question** (`multi_parent`)
+   - References a question in **another step** (`cross_step`)
+   - References a question that appears **later in the same step** (`forward_reference`)
+   - References **itself** (`self_reference`)
+   - References an **unknown** question (`unknown_parent`)  
+   *(Always place the controlling/parent question immediately before its dependent question(s) inside the same step.)*
+2. **Notices (`question.notice.when`)** may reference the question itself or any earlier question in the flow.
+3. **No duplicate IDs** across services, steps, questions, or option values within a question.
+4. **No duplicate slugs** across services.
+5. **Bilingual completeness:** every `en` and `ar` string must be non-empty (service label & description, step title, question label, help if used, notice text if used, option labels).
+6. **System bindings required for every active service:**
+   - The `service`, `timeline`, and `contact` system steps must exist and remain intact.
+   - `serviceQuestionId` must stay a required, always-visible `single_choice_cards` on the `service` step.
+   - `contactNameQuestionId` and `contactEmailQuestionId` must stay required and always visible on the `contact` step.
+   - Every **active** service must have a `companyNameQuestionId[serviceId]` pointing to an active question placed in that service's flow (or shared steps).
+7. **Active service must have content:** at least 1 step and at least 1 question in its flow.
+8. **Estimate rule safety:** a question can be referenced by `estimateRules` only if `eligibleForEstimateRules: true` and `active !== false`.
 
-Provisional Node pin is 22. Next.js 16.4 supports it, and a cPanel account is more likely to offer 22 than the newer 24 LTS. Change the pin when the host reports its runtime.
+---
 
-Application:
+## 6. Existing Services & Steps (From `seed.ts`)
 
-- pnpm, pinned in `packageManager`, with `pnpm-lock.yaml` committed. `next` 16.4, `react`, and `typescript` in strict mode. App Router, `output: "standalone"` so the cPanel process is one Node server and does not depend on pnpm symlinks.
-- `tailwindcss` for layout, with shadcn/ui as specified in the Dashboard section.
-- `next-intl` for interface chrome only. Questionnaire wording stays in the versioned definition.
-- `zod` for external input, contact fields, and the publish-time definition check.
-- No form-builder library. The step UI calls the shared rule evaluator.
+### Shared Steps (do NOT duplicate inside a new service flow)
+- **`service`** (`role: "initial"`, `system: "service"`) — "Service" / "الخدمة"
+- **`timeline`** (`role: "terminal"`, `system: "timeline"`) — "Timeline" / "الجدول الزمني"
+- **`contact`** (`role: "terminal"`, `system: "contact"`) — "Your Contact Information" / "معلومات التواصل"
 
-Data, after the engine check:
+### Existing Services & Their Middle Steps
+1. **`business`** — slug: `business-informational-website`  
+   "Business / Informational Website" / "موقع تعريفي / موقع شركة"
+   - `b_company` — Your Company / شركتك
+   - `b_branding` — Branding & Visual Identity / العلامة التجارية والهوية البصرية
+   - `b_content` — Pages & Content / الصفحات والمحتوى
+   - `b_features_step` — Features & Integrations / الميزات والتكاملات
 
-- `drizzle-orm` and `drizzle-kit`, dialect `mysql`, reviewed SQL in `db/migrations`.
-- `mysql2` as the driver. MariaDB uses this same dialect. Generated SQL is reviewed against the confirmed version before it is committed, including index length and `RENAME` versus `CHANGE`.
-- Money columns stay `DECIMAL` in MySQL. Arithmetic uses `decimal.js`, half-up to two places per line, then the lines are summed.
+2. **`ecommerce`** — slug: `e-commerce-online-store`  
+   "E-commerce / Online Store" / "متجر إلكتروني"
+   - `e_business` — Your Business / نشاطك التجاري
+   - `e_products` — Products & Content / المنتجات والمحتوى
+   - `e_design` — Design & Branding / التصميم والهوية
+   - `e_operations` — Selling & Operations / البيع والعمليات
+   - `e_delivery` — Delivery & Fulfillment / الشحن وتنفيذ الطلبات
+   - `e_features_step` — Features & Integrations / الميزات والتكاملات
 
-Staff access, after migrations:
+> Reuse these naming conventions (e.g. prefix IDs by service, keep slugs lowercase hyphenated, avoid colliding with `b_*` and `e_*` IDs).
 
-- `better-auth` with its Drizzle MySQL adapter. Invite-only email and password, database sessions, HttpOnly cookies, and revocation by deleting the session row. Public sign-up stays disabled. Password hashing stays inside Better Auth so the app does not add a native crypto module.
-- Session foreign keys are `varchar(36)`, matching the reviewed MySQL schema. Better Auth's generator has emitted `TEXT` keys that MySQL rejects.
+---
 
-PDF and mail:
+## 7. How a New Service Is Added (Two Paths)
 
-- `puppeteer` is the PDF library for both documents, behind a small `PdfRenderer` interface. The local prototype uses Chromium. Production keeps that implementation only after the renderer milestone. Arabic and Latin fonts ship with the app (Noto Naskh Arabic and Noto Sans) and the HTML embeds them.
-- The questionnaire template and the proposal template are separate replaceable HTML files. Either can be customized without changing the renderer or the other template. The renderer only receives document data and returns bytes.
-- The proposal template is the customizable file. It draws the placeholder header and footer, client name, language direction, deliverables, public prices, scope, timeline, exclusions, terms, and totals by cadence and currency. Hours, rates, and internal notes never enter that data. An admin previews that exact file. On approval the bytes are stored, and a later template change does not alter a sent proposal.
-- Intake PDFs use the same renderer and are regenerated from the saved answers. They do not use the proposal template.
-- `nodemailer` behind `EMAIL_MODE`: `disabled`, `mailpit`, or `live`. `disabled` is the default and creates no jobs. `mailpit` delivers only to local Mailpit. `live` is real delivery and stays unavailable until the storage, worker, and internal-send checks have passed. Templates are server-rendered HTML functions, one structure for English and one for Arabic.
-- The worker is a Node script that claims outbox rows and exits. Cron starts it. There is no separate queue broker.
+1. **Via the Staff Dashboard (`/staff/questionnaire`) — Preferred for content/services:**
+   - Create a draft (cloned from the published version)
+   - Add the new service (`label`, `description`, `slug`, `order`, `active`)
+   - Add its middle steps and questions, set `visibleWhen` (single earlier parent in same step), mark `companyNameQuestionId` for the service
+   - Preview EN & AR, save draft, run publish readiness checks, and publish (flips the active version pointer; existing in-progress tabs continue on the version they started with)
+2. **Via Seed / Code (`src/features/questionnaire/seed.ts`) — For versioned defaults or fixtures:**
+   - Add the service, steps, questions, `flow`, and `systemBindings.companyNameQuestionId[serviceId]`
+   - Add/update tests in `tests/` (`questionnaire.test.ts`, `definition-v2.test.ts`, `question-visibility.test.ts`, etc.)
+   - Run `pnpm exec tsc --noEmit`, `pnpm lint`, `pnpm test`
+   - Publish via `pnpm questionnaire:publish`
 
-Small, specific helpers:
+---
 
-- `libphonenumber-js` to store phone numbers as E.164.
-- `nanoid` with an alphabet that omits ambiguous characters for the public reference.
-- `node:crypto` for attempt secrets, download grants, and their hashes.
+## 8. Instructions for Claude: Expected Task Breakdown Format
 
-Tests and local services:
+When the manager gives you a new service brief (steps, questions, types, conditions), output a **structured, implementation-ready task breakdown** using this exact structure:
 
-- `vitest` for rules, pricing, authorization, and intake conflicts.
-- `playwright` for both languages, both website types, and the staff URL check.
-- `eslint` with `eslint-config-next`.
-- MAMP supplies the local MySQL or MariaDB server. The Next.js app connects to its port with a dedicated database and user. Apache and PHP in MAMP stay unused. Mailpit, when email testing starts, is a separate local program. Dates shown to staff use `Intl` in `Asia/Dubai`.
+```markdown
+## Service Metadata
+- **id:** `<short_snake_id>`
+- **slug:** `<lowercase-hyphen-slug>`
+- **label:** `{ en: "...", ar: "..." }`
+- **description:** `{ en: "...", ar: "..." }`
+- **active:** `true`
+- **companyNameQuestionId:** `<question_id_in_this_flow>`
 
-Rate limits and the attempt lock are SQL in the server module. The condition engine stays a typed TypeScript function, covered by the same tests as the publisher.
+## Steps (Middle Flow Only — `service`, `timeline`, `contact` are shared)
+For each step:
+### Step N: `<step_id>` — EN Title / AR Title
+| Order | Question ID | Type | Required | Label (EN / AR) | Options (value: EN / AR) | Exclusive / maxNormal | Visible When (same-step earlier parent only!) | Help / Notice | Estimate Review / Rule Eligible |
+|---|---|---|---|---|---|---|---|---|---|
 
-## Build steps
+## Validation & Edge-Case Checklist
+- [ ] Every question uses one of the 9 supported `QuestionType` values (flag any unsupported type!)
+- [ ] Every `visibleWhen` references **at most 1 earlier question in the same step**
+- [ ] Operators match parent type (`eq`/`in` for single, `has`/`any` for multi)
+- [ ] Every `en` and `ar` text is provided and non-empty
+- [ ] No ID or slug collides with existing `business` / `ecommerce` / shared steps
+- [ ] `companyNameQuestionId` is assigned and active inside this flow
+- [ ] Any `estimateRules` suggestions list the exact `questionId`, option `value`, and catalog item needed
 
-One step at a time. Each step is verified before the next starts. Migrations wait for the engine check. Dashboard components are added in the step that first shows them.
-
-### App and form, no database
-
-1. Start MAMP and use its MySQL or MariaDB server as the local database, so it is ready when the real questions and conditions arrive. Record the server version and port. Scaffold Next.js 16, strict TypeScript, pnpm, a provisional Node 22 pin, ESLint, and a README with the setup commands. Pin pnpm with the `packageManager` field and commit `pnpm-lock.yaml`. After install, verify the resolved versions of Next.js, React, TypeScript, Tailwind, and the shadcn CLI against those pins. Allow Puppeteer's install script. Deploy the Next.js standalone output so the host does not need pnpm's symlinked `node_modules`. The first committed migration still waits for the confirmed production engine and a matching local server.
-2. Initialize Tailwind and shadcn with `rtl: true`. Add `DirectionProvider` and `next-intl` so the chrome can switch between English and Arabic.
-3. Write the questionnaire types, the condition model, and the pure rule evaluator. Hidden answers drop out of later rules.
-4. Add a clearly marked fixture for both website types and both languages. The publisher rejects colliding IDs, missing translations, and circular rules.
-5. Build the public form: language and website type, steps, Back, field validation, review, and confirmation. Reuse button, input, label, and radio group.
-6. Add the replaceable questionnaire HTML template, Noto fonts, and a local Puppeteer render. Check Arabic, mixed script, long answers, and page breaks. This does not select the production renderer. That host check runs at its own milestone, before the production renderer is chosen.
-
-### Database and staff sign-in
-
-7. Treat the production engine as MySQL 8.0 and record its SQL mode, utf8mb4, and index limits from the matching local server. Point the app at the MAMP server on port 8889, with a dedicated database and user. Add Mailpit separately when email testing starts.
-8. Write the first reviewed migration: staff and session tables, questionnaire version, one active-version pointer, submission, attempt, and download grant. Stage is an extensible string. Leave out Declined and the call-date column. Generate the Better Auth schema and commit the SQL only after its key columns are `varchar(36)`, not `TEXT`.
-9. Add Better Auth: bootstrap command, sign-in, sign-out, deactivation, and session revocation. The sign-in screen is a small card of label, input, and button.
-10. Publish the fixture through the real publisher into the local database. New form visits bind to that published version.
-
-### Saving a brief
-
-11. On opening the form, issue an attempt credential into that tab's sessionStorage, bound to the published version. A second tab gets its own attempt and does not replace the first.
-12. On POST, lock that tab's attempt, validate on the server, and save one New Discovery submission. The same payload returns the same receipt. A different payload conflicts. An invalid post leaves the attempt unused.
-13. Show the real confirmation only after the save transaction commits. A failed save stays on the form. The download grant belongs to that saved submission and that tab. Regenerate the PDF. A render failure keeps the saved brief and shows Retry.
-14. Cover both languages, both website types, hidden answers, duplicate and concurrent posts, and the default of no email.
-
-### Admin inbox
-
-15. Add the sidebar shell: sidebar, button, separator, input, dropdown menu, and avatar. Check it in Arabic.
-16. Add the inbox table, badge, select, and dialog. Admins filter by stage, owner, and website type. Counts for type, language, and stage sit above the table.
-17. Admins assign an owner, add notes, and change stage. Notes and stage changes are separate from the original answers.
-18. Staff can open only assigned projects. A direct URL to another owner's project is denied. Downloads follow the same check.
-
-### Estimates and proposals
-
-19. Add estimate lines with DECIMAL amounts. Round each line half-up to two places and sum the rounded lines. Provider-direct charges stay out of the amount due to Effective.
-20. Build the client proposal projection and its own replaceable HTML template. Preview the PDF. Hours, rates, and internal notes are absent. Customizing this template does not change the questionnaire template.
-21. Before proposal PDFs are stored on the host, run the production-renderer check and the private-storage check at those milestones. Staff submit a frozen revision. An admin returns it or approves it. Any edit creates a new revision. Store the approved PDF bytes in private storage.
-22. Add the email outbox and a one-shot worker. `EMAIL_MODE` defaults to `disabled`. Local tests use `mailpit`. `live` stays off until the worker and outbound-mail checks at the live-email milestone have passed. One job exists per recipient, and a retry reuses the approved file. Proposal Sent is set only after provider acceptance.
-23. Add password recovery on the same outbox.
-
-### Questionnaire editor, then launch
-
-24. Add the version editor: clone the previous definition, add and reorder questions, change required fields, edit conditions, and edit bilingual copy and options. Preview all four combinations and publish through the existing validator. A stale draft save conflicts.
-25. Confirm a visitor who started on the old version can still submit it after a newer version is active.
-26. Run the deployment milestone: HTTPS, backups, a tested restore, rollback instructions, and an internal send test. Switch to `live` email only after that test. The engine, renderer, storage, and cron checks have already run at their own milestones.
+## Suggested Implementation Tasks (Small, Ordered PRs/Steps)
+1. Confirm any missing AR translations, option values, or unsupported question types.
+2. Add service, steps, questions, and `companyNameQuestionId` binding (either in `/staff/questionnaire` draft or `seed.ts`).
+3. Verify conditional visibility, `exclusive` / `maxNormal`, and required rules in EN (LTR) & AR (RTL).
+4. Add/update Vitest checks (if added in code) and run `tsc --noEmit`, `lint`, `test`.
+5. Publish version and smoke-test `/s/<slug>` and `/ar/s/<slug>` end-to-end (submit + brief PDF).
+```

@@ -2,6 +2,8 @@
 
 Concise operational guide for the bilingual (EN/AR) project questionnaire and internal Staff Dashboard.
 
+For the full `QuestionnaireV2` data model, question types, condition rules, publish constraints, and Claude-ready task breakdown template for adding new services, see [SPEC_REVIEW.md](SPEC_REVIEW.md).
+
 ## Architecture Overview
 
 - **Public questionnaire (client-facing)**
