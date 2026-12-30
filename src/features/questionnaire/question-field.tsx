@@ -5,7 +5,9 @@ import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { cn } from "cn";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { CountryMultiPicker } from "./country-picker";
 import { toggleMulti } from "./index";
+import { PhoneInput } from "./phone-input";
 import { LIMITS, type Answers, type Locale, type Option, type Question } from "./types";
 
 function textValue(value: unknown): string {
@@ -234,6 +236,61 @@ export function QuestionField({
     );
   }
 
+  if (question.type === "country_multi") {
+    const selected = multiValue(value);
+    return (
+      <div className="grid gap-3">
+        <label htmlFor={question.id} className="text-lg font-semibold text-[var(--pq-text)] sm:text-[19px]">
+          {label}
+          <RequiredMark required={question.required} />
+        </label>
+        {question.help ? (
+          <p id={helpId} className="text-sm text-[var(--pq-secondary)]">
+            {question.help[locale]}
+          </p>
+        ) : null}
+        <CountryMultiPicker
+          id={question.id}
+          locale={locale}
+          value={selected}
+          onChange={onChange}
+          invalid={Boolean(error)}
+          describedBy={describedBy}
+          placeholder={t("selectCountries")}
+          searchPlaceholder={t("searchCountries")}
+          emptyLabel={t("noCountriesFound")}
+          removeLabel={(countryName) => t("removeCountry", { country: countryName })}
+        />
+        {error ? <FieldError id={errorId!} message={error} /> : null}
+      </div>
+    );
+  }
+
+  if (question.type === "phone") {
+    return (
+      <div className="grid gap-3">
+        <label htmlFor={question.id} className="text-lg font-semibold text-[var(--pq-text)] sm:text-[19px]">
+          {label}
+          <RequiredMark required={question.required} />
+        </label>
+        {question.help ? (
+          <p id={helpId} className="text-sm text-[var(--pq-secondary)]">
+            {question.help[locale]}
+          </p>
+        ) : null}
+        <PhoneInput
+          id={question.id}
+          locale={locale}
+          value={textValue(value)}
+          onChange={onChange}
+          invalid={Boolean(error)}
+          describedBy={describedBy}
+        />
+        {error ? <FieldError id={errorId!} message={error} /> : null}
+      </div>
+    );
+  }
+
   if (question.type === "url_list") {
     const values = slots(value);
     return (
@@ -288,25 +345,21 @@ export function QuestionField({
         ? LIMITS.longText
         : question.type === "email"
           ? LIMITS.email
-          : question.type === "phone"
-            ? LIMITS.phone
-            : question.type === "url"
-              ? LIMITS.url
-              : null;
+          : question.type === "url"
+            ? LIMITS.url
+            : null;
 
   const inputType =
-    question.type === "email" ? "email" : question.type === "url" ? "url" : question.type === "phone" ? "tel" : "text";
+    question.type === "email" ? "email" : question.type === "url" ? "url" : "text";
   const inputMode =
     question.type === "email"
       ? "email"
       : question.type === "url"
         ? "url"
-        : question.type === "phone"
-          ? "tel"
-          : undefined;
+        : undefined;
   const autoComplete =
-    question.type === "email" ? "email" : question.type === "phone" ? "tel" : question.type === "url" ? "url" : undefined;
-  const ltr = question.type === "email" || question.type === "phone" || question.type === "url";
+    question.type === "email" ? "email" : question.type === "url" ? "url" : undefined;
+  const ltr = question.type === "email" || question.type === "url";
 
   return (
     <div className="grid gap-3">

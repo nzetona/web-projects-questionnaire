@@ -13,6 +13,7 @@ export type QuestionType =
   | "single_choice_cards"
   | "single_choice"
   | "multi_choice"
+  | "country_multi"
   | "short_text"
   | "long_text"
   | "url"

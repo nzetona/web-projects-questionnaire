@@ -1,3 +1,4 @@
+import { COUNTRIES, isValidCountryCode } from "../../features/questionnaire/countries.ts";
 import { validateAnswers } from "../../features/questionnaire/validate.ts";
 import { LIMITS, type Answers, type Definition, type Question } from "../../features/questionnaire/types.ts";
 
@@ -22,6 +23,10 @@ function valueFits(question: Question, value: unknown) {
   if (question.type === "multi_choice") {
     if (!Array.isArray(value) || value.length > MAX_CHOICES) return false;
     return value.every((item) => typeof item === "string" && item.length <= 64);
+  }
+  if (question.type === "country_multi") {
+    if (!Array.isArray(value) || value.length > COUNTRIES.length) return false;
+    return value.every((item) => typeof item === "string" && isValidCountryCode(item));
   }
   if (question.type === "url_list") {
     if (!Array.isArray(value) || value.length !== LIMITS.urlSlots) return false;

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp, Copy } from "lucide-react";
+import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/features/staff/confirm-dialog";
@@ -10,6 +10,8 @@ import { OptionSelect } from "@/features/staff/option-select";
 import { DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { countryLabel, isValidCountryCode } from "@/features/questionnaire/countries";
+import { CountryMultiPicker } from "@/features/questionnaire/country-picker";
 import { LIMITS, type Condition, type QuestionType } from "@/features/questionnaire/types";
 import {
   createOptionId,
@@ -82,6 +84,8 @@ function answerTypeName(type: QuestionType, t: ReturnType<typeof useTranslations
       return t("answerChoiceCards");
     case "multi_choice":
       return t("answerMultipleChoice");
+    case "country_multi":
+      return t("answerCountryMulti");
     case "url":
       return t("answerUrl");
     case "url_list":
@@ -180,7 +184,9 @@ export function questionIssues(
       if (source && !operatorsFor(source.type).includes(rule.op)) issues.push({ tab: "conditions", field: place.scope, message: t("conditionOperatorInvalid") });
       const values = rule.op === "eq" || rule.op === "has" ? [rule.value] : rule.values;
       if (values.length === 0 || values.some((value) => !value.trim())) issues.push({ tab: "conditions", field: place.scope, message: t("conditionValueRequired") });
-      if (source && (choiceType(source.type) || source.id === definition.systemBindings.serviceQuestionId)) {
+      if (source?.type === "country_multi") {
+        if (values.some((value) => value && !isValidCountryCode(value))) issues.push({ tab: "conditions", field: place.scope, message: t("conditionOptionMissing") });
+      } else if (source && (choiceType(source.type) || source.id === definition.systemBindings.serviceQuestionId)) {
         const allowed = new Set(
           source.id === definition.systemBindings.serviceQuestionId
             ? definition.services.map((type) => type.id)
@@ -228,7 +234,11 @@ export function questionIssues(
       if (values.length === 0 || values.some((value) => !value.trim())) {
         issues.push({ tab: "conditions", field: "notice", message: t("conditionValueRequired") });
       }
-      if (source && (choiceType(source.type) || source.id === definition.systemBindings.serviceQuestionId)) {
+      if (source?.type === "country_multi") {
+        if (values.some((value) => value && !isValidCountryCode(value))) {
+          issues.push({ tab: "conditions", field: "notice", message: t("conditionOptionMissing") });
+        }
+      } else if (source && (choiceType(source.type) || source.id === definition.systemBindings.serviceQuestionId)) {
         const allowed = new Set(
           source.id === definition.systemBindings.serviceQuestionId
             ? definition.services.map((type) => type.id)
@@ -276,16 +286,6 @@ export function QuestionDialog({
   const idPrefix = useId();
   const { ask, confirm } = useConfirmDialog();
   const [issues, setIssues] = useState<Issue[]>([]);
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
   const selector = question.id === definition.systemBindings.serviceQuestionId;
   const locked = question.id === definition.systemBindings.serviceQuestionId || question.id === definition.systemBindings.contactNameQuestionId || question.id === definition.systemBindings.contactEmailQuestionId;
   const tabs: DialogTab[] = ["content", "answer", "placement", "conditions"];
@@ -404,32 +404,6 @@ export function QuestionDialog({
       <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto px-6 pt-4 pb-6">
         {dialogTab === "content" ? (
           <div className="grid gap-4">
-            <div className="grid gap-2 rounded-lg border bg-muted/30 p-3">
-              <span className="text-sm font-medium">{t("technicalId")}</span>
-              <div className="flex items-center gap-2">
-                <Input dir="ltr" className="text-start" value={question.id} readOnly />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(question.id).then(() => {
-                      setCopied(true);
-                      if (copyTimerRef.current !== null) {
-                        window.clearTimeout(copyTimerRef.current);
-                      }
-                      copyTimerRef.current = window.setTimeout(() => {
-                        setCopied(false);
-                        copyTimerRef.current = null;
-                      }, 2000);
-                    });
-                  }}
-                >
-                  <Copy />
-                  {copied ? t("copied") : t("copyId")}
-                </Button>
-              </div>
-            </div>
             <Field label={t("questionTextEnglish")} required error={error("en")} errorId={errorId("en")}>
               <Textarea
                 value={question.label.en}
@@ -520,7 +494,7 @@ function AnswerSettings({
   const idPrefix = useId();
   const errorId = (field: string) => `${idPrefix}-${field}-error`;
   const concept = copy(definition.serviceLabel, locale);
-  const types: QuestionType[] = ["single_choice_cards", "single_choice", "multi_choice", "short_text", "long_text", "url", "url_list", "email", "phone"];
+  const types: QuestionType[] = ["single_choice_cards", "single_choice", "multi_choice", "country_multi", "short_text", "long_text", "url", "url_list", "email", "phone"];
   const isEligible = isQuestionEligibleForRules(question, definition);
   const referencingRules = rulesReferencingQuestion(definition, question.id);
   const [showBlocked, setShowBlocked] = useState(false);
@@ -1152,7 +1126,23 @@ function RuleList({
               onValueChange={(op) => setRule(index, { ...rule, op: op as ConditionRule["op"], value: "", values: [] })}
               options={operators.map((op) => ({ value: op, label: operatorLabel(op) }))}
             />
-            {choiceType(source?.type ?? "short_text") ? (
+            {source?.type === "country_multi" ? (
+              <CountryMultiPicker
+                id={`${rule.field || "rule"}-${index}-country`}
+                locale={locale}
+                multiple={multiple}
+                theme="staff"
+                value={multiple ? rule.values : rule.value ? [rule.value] : []}
+                onChange={(next) => {
+                  if (multiple) setRule(index, { ...rule, value: "", values: next });
+                  else setRule(index, { ...rule, value: next[0] ?? "", values: [] });
+                }}
+                placeholder={t("selectCountries")}
+                searchPlaceholder={t("searchCountries")}
+                emptyLabel={t("noCountriesFound")}
+                removeLabel={(countryName) => t("removeCountry", { country: countryName })}
+              />
+            ) : choiceType(source?.type ?? "short_text") ? (
               <div className="grid gap-1">
                 {options.map((option) => {
                   const checked = multiple ? rule.values.includes(option.value) : rule.value === option.value;
@@ -1181,7 +1171,17 @@ function RuleList({
                   <ArrowRight className="inline size-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
                   {` “${operatorLabel(rule.op)}” `}
                   <ArrowRight className="inline size-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
-                  {` “${multiple ? rule.values.map((value) => copy(options.find((option) => option.value === value)?.label ?? { en: value, ar: value }, locale)).join(", ") : copy(options.find((option) => option.value === rule.value)?.label ?? { en: rule.value, ar: rule.value }, locale)}”`}
+                  {` “${
+                    source.type === "country_multi"
+                      ? multiple
+                        ? rule.values.map((value) => countryLabel(value, locale)).join(", ")
+                        : rule.value
+                          ? countryLabel(rule.value, locale)
+                          : ""
+                      : multiple
+                        ? rule.values.map((value) => copy(options.find((option) => option.value === value)?.label ?? { en: value, ar: value }, locale)).join(", ")
+                        : copy(options.find((option) => option.value === rule.value)?.label ?? { en: rule.value, ar: rule.value }, locale)
+                  }”`}
                 </>
               ) : null}
             </p>

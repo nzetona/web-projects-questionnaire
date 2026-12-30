@@ -85,6 +85,7 @@ const QUESTION_TYPES: QuestionType[] = [
   "single_choice_cards",
   "single_choice",
   "multi_choice",
+  "country_multi",
   "short_text",
   "long_text",
   "url",
@@ -236,6 +237,8 @@ function answerTypeLabel(type: QuestionType, t: ReturnType<typeof useTranslation
       return t("answerChoiceCards");
     case "multi_choice":
       return t("answerMultipleChoice");
+    case "country_multi":
+      return t("answerCountryMulti");
     case "url":
       return t("answerUrl");
     case "url_list":

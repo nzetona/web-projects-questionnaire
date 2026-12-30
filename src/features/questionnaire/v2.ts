@@ -4,6 +4,7 @@ import { PublishError } from "./publish.ts";
 import { isValidServiceSlug, slugifyServiceName } from "./slugs.ts";
 
 export { estimateRulesOf, isQuestionActive, isQuestionEligibleForRules, rulesReferencingQuestion } from "./rules.ts";
+import { isValidCountryCode } from "./countries.ts";
 import { estimateRulesOf, isQuestionEligibleForRules, rulesReferencingQuestion } from "./rules.ts";
 import type { Condition, Definition, Localized, Question, QuestionType, StepFlow } from "./types.ts";
 
@@ -104,6 +105,7 @@ const questionTypes = new Set<QuestionType>([
   "single_choice_cards",
   "single_choice",
   "multi_choice",
+  "country_multi",
   "short_text",
   "long_text",
   "url",
@@ -660,13 +662,24 @@ export function validateQuestionnaireV2(input: unknown): string[] {
             return;
           }
           const validOp =
-            source.type === "multi_choice"
+            source.type === "multi_choice" || source.type === "country_multi"
               ? node.op === "has" || node.op === "any"
               : node.op === "eq" || node.op === "in";
           if (!validOp) {
             issues.push(`Question "${ownerId}" ${kind} uses an operator "${node.op}" that does not fit "${node.field}"`);
           }
-          if (
+          if (source.type === "country_multi") {
+            const refs = "value" in node ? [node.value] : node.values;
+            for (const value of refs) {
+              if (!isValidCountryCode(value)) {
+                issues.push(
+                  kind === "notice"
+                    ? `Question "${ownerId}" notice depends on a missing answer "${value}" from "${node.field}"`
+                    : `Question "${ownerId}" depends on a missing answer "${value}" from "${node.field}"`,
+                );
+              }
+            }
+          } else if (
             source.type === "single_choice" ||
             source.type === "single_choice_cards" ||
             source.type === "multi_choice"

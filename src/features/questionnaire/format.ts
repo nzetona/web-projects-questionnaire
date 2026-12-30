@@ -1,3 +1,4 @@
+import { countryLabel } from "./countries.ts";
 import type { Locale, Question } from "./types";
 
 export function formatAnswer(
@@ -15,6 +16,13 @@ export function formatAnswer(
     return slots
       .map((slot, index) => `${index + 1}. ${slot || unanswered}`)
       .join("\n");
+  }
+
+  if (question.type === "country_multi") {
+    const labels = (Array.isArray(value) ? value : [])
+      .filter((item): item is string => typeof item === "string" && item !== "")
+      .map((item) => countryLabel(item, locale));
+    return labels.join(", ");
   }
 
   if (Array.isArray(value)) {
