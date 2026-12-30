@@ -13,6 +13,13 @@ function normalizeAnswer(question: Question, value: unknown): unknown {
       : [];
     return [...new Set(selected)].sort();
   }
+  if (question.type === "country_multi") {
+    const selected = Array.isArray(value)
+      ? value.filter((item): item is string => typeof item === "string")
+      : [];
+    return [...new Set(selected.map((item) => item.toUpperCase()))].sort();
+  }
+  if (question.type === "phone") return textOf(value).replace(/[\s()-]+/g, "");
   if (question.type === "single_choice" || question.type === "single_choice_cards") {
     return textOf(value);
   }

@@ -46,6 +46,13 @@
     "notPublishedTitle": "الاستبيان",
     "notPublishedBody": "هذا الاستبيان غير منشور بعد.",
     "serviceUnavailableTitle": "الخدمة غير متاحة",
-    "serviceUnavailableBody": "رابط الاستبيان هذا غير متاح حاليًا أو لم يعد نشطًا."
+    "serviceUnavailableBody": "رابط الاستبيان هذا غير متاح حاليًا أو لم يعد نشطًا.",
+    "selectCountries": "اختر الدول…",
+    "searchCountries": "ابحث عن دولة…",
+    "noCountriesFound": "لم يتم العثور على دول.",
+    "removeCountry": "إزالة {country}",
+    "countryCode": "رمز الدولة",
+    "searchCountryCode": "ابحث باسم الدولة أو الرمز…",
+    "phoneNumberPlaceholder": "50 123 4567"
   }
 }

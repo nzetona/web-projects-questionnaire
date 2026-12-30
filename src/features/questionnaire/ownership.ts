@@ -567,7 +567,7 @@ function expandPrerequisiteIds(
 }
 
 function conditionOperatorsCompatible(source: QuestionDefinition, condition: Condition, field: string): boolean {
-  const expectedMulti = source.type === "multi_choice";
+  const expectedMulti = source.type === "multi_choice" || source.type === "country_multi";
   const walk = (node: Condition): boolean => {
     switch (node.op) {
       case "always":

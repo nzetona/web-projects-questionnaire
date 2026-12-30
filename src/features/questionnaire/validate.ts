@@ -1,3 +1,4 @@
+import { isValidCountryCode } from "./countries.ts";
 import { applicableQuestions } from "./evaluate";
 import { LIMITS, type Answers, type Definition, type Question } from "./types";
 
@@ -58,6 +59,15 @@ function validateQuestion(
     if (exclusive.length === 1 && selected.length > 1) return "choice";
     const normal = selected.filter((item) => !question.exclusive?.includes(item));
     if (question.maxNormal && normal.length > question.maxNormal) return "choice";
+    if (question.required && selected.length === 0) return "required";
+    return null;
+  }
+
+  if (question.type === "country_multi") {
+    const selected = Array.isArray(value)
+      ? value.filter((item): item is string => typeof item === "string")
+      : [];
+    if (selected.some((item) => !isValidCountryCode(item))) return "choice";
     if (question.required && selected.length === 0) return "required";
     return null;
   }

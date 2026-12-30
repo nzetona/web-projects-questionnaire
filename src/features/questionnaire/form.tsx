@@ -35,6 +35,20 @@ import {
 import { questionnaireProgressPercent } from "./progress";
 import type { Answers, Definition, Locale, Question } from "./types";
 
+function scrollToTop(anchor: HTMLElement | null) {
+  let parent = anchor?.parentElement ?? null;
+  while (parent) {
+    const overflowY = window.getComputedStyle(parent).overflowY;
+    if (overflowY === "auto" || overflowY === "scroll") {
+      parent.scrollTop = 0;
+    }
+    parent = parent.parentElement;
+  }
+  window.scrollTo(0, 0);
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+}
+
 function errorMessage(
   t: ReturnType<typeof useTranslations<"form">>,
   code: "required" | "format" | "length" | "choice",
@@ -159,7 +173,20 @@ function QuestionnaireScreen({
       return;
     }
     prevViewRef.current = { safeStepIndex, reviewing, hasReceipt };
-    headingRef.current?.focus();
+    if (
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== headingRef.current
+    ) {
+      document.activeElement.blur();
+    }
+    const anchor = headingRef.current ?? statusRef.current;
+    scrollToTop(anchor);
+    headingRef.current?.focus({ preventScroll: true });
+    const frame = window.requestAnimationFrame(() => {
+      scrollToTop(headingRef.current ?? statusRef.current);
+      headingRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [safeStepIndex, reviewing, receipt]);
 
   function update(id: string, value: unknown) {
@@ -459,8 +486,18 @@ function QuestionnaireScreen({
                     <p className="font-semibold text-[var(--pq-text)]">
                       {question.label[locale]}
                     </p>
-                    <p className="text-[var(--pq-secondary)]">
-                      {shown || t("unanswered")}
+                    <p className="text-[var(--pq-secondary)] text-start">
+                      {shown ? (
+                        question.type === "phone" || question.type === "email" || question.type === "url" ? (
+                          <span dir="ltr" className="inline-block [overflow-wrap:anywhere]">
+                            {shown}
+                          </span>
+                        ) : (
+                          shown
+                        )
+                      ) : (
+                        t("unanswered")
+                      )}
                     </p>
                   </div>
                 );

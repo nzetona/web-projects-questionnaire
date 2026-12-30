@@ -114,6 +114,8 @@ function answerTypeLabel(type: QuestionType, t: ReturnType<typeof useTranslation
       return t("answerChoiceCards");
     case "multi_choice":
       return t("answerMultipleChoice");
+    case "country_multi":
+      return t("answerCountryMulti");
     case "url":
       return t("answerUrl");
     case "url_list":
@@ -2513,8 +2515,8 @@ function CopyQuestionDialog({
     for (const group of refGroups.values()) {
       group.compatibleTargets = firstTargets.filter((target) => {
         if (group.usesSingleOp && group.usesMultiOp) return false;
-        if (group.usesMultiOp && target.type !== "multi_choice") return false;
-        if (group.usesSingleOp && target.type === "multi_choice") return false;
+        if (group.usesMultiOp && target.type !== "multi_choice" && target.type !== "country_multi") return false;
+        if (group.usesSingleOp && (target.type === "multi_choice" || target.type === "country_multi")) return false;
         const targetOpts = targetOptionsForQuestion(definition, target);
         if (group.referencedValues.length > 0 && targetOpts.length === 0) return false;
         return true;

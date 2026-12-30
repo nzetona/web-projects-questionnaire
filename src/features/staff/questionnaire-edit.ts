@@ -509,7 +509,7 @@ export function writeBuilder(builder: ConditionBuilder): Condition {
 }
 
 export function operatorsFor(type: QuestionType): ConditionRule["op"][] {
-  if (type === "multi_choice") return ["has", "any"];
+  if (type === "multi_choice" || type === "country_multi") return ["has", "any"];
   if (type === "single_choice" || type === "single_choice_cards") return ["eq", "in"];
   return ["eq"];
 }

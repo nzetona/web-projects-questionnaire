@@ -46,6 +46,13 @@
     "notPublishedTitle": "Questionnaire",
     "notPublishedBody": "This questionnaire is not published yet.",
     "serviceUnavailableTitle": "Service unavailable",
-    "serviceUnavailableBody": "This questionnaire link is currently unavailable or no longer active."
+    "serviceUnavailableBody": "This questionnaire link is currently unavailable or no longer active.",
+    "selectCountries": "Select countries…",
+    "searchCountries": "Search countries…",
+    "noCountriesFound": "No countries found.",
+    "removeCountry": "Remove {country}",
+    "countryCode": "Country code",
+    "searchCountryCode": "Search country or dial code…",
+    "phoneNumberPlaceholder": "50 123 4567"
   }
 }
